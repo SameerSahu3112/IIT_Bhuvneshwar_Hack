@@ -1,0 +1,6 @@
+invoice_id,vendor_name,date,qty,unit_price,gst_rate,claimed_total
+INV-101,PrintHub,2026-12-10,100,200,0.18,23600
+INV-102,CloudHost,2026-12-08,1,4000,0.18,4720
+INV-103,FastLogistics,2026-12-11,10,500,0.18,7500
+INV-104,PaperWorks,2026-12-11,50,100,0.18,5900
+INV-105,AlphaTech,2026-12-12,1,15000,0.18,17700
