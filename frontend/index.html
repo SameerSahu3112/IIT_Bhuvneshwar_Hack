@@ -150,11 +150,11 @@ globalThis.tailwind.config = {
           </button>
         </nav>
 
-        <!-- Right Controls: Lottie Spotlight, Vendor Memory, Batch ID -->
+        <!-- Right Controls: Live Flow Spotlight, Vendor Memory, Batch ID -->
         <div class="flex items-center gap-2.5 shrink-0">
-          <button id="open-spotlight-btn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary-container text-on-primary-container hover:bg-primary hover:text-on-primary transition-colors duration-state-change cursor-pointer" title="Open interactive Lottie cinema view">
+          <button id="open-spotlight-btn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary-container text-on-primary-container hover:bg-primary hover:text-on-primary transition-colors duration-state-change cursor-pointer" title="Open interactive workflow cinema view">
             <span class="material-symbols-outlined text-[17px]" aria-hidden="true">animation</span>
-            <span class="font-label text-label-md hidden sm:inline">Lottie Flow</span>
+            <span class="font-label text-label-md hidden sm:inline">Live Flow</span>
           </button>
           <button id="nav-vendor-memory" type="button" data-nav="vendor-memory" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors duration-state-change cursor-pointer">
             <span class="material-symbols-outlined text-[18px]" aria-hidden="true">history</span>
@@ -320,7 +320,7 @@ globalThis.tailwind.config = {
             </div>
             <div class="flex flex-wrap items-center gap-3">
               <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-container-low border border-outline-variant text-on-surface cursor-pointer select-none">
-                <input id="auto-advance-toggle" type="checkbox" checked class="rounded text-primary focus:ring-primary">
+                <input id="auto-advance-toggle" type="checkbox" class="rounded text-primary focus:ring-primary">
                 <span class="font-label text-label-md">Auto-advance</span>
               </label>
               <div class="inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-surface-container-low border border-outline-variant text-on-surface">
@@ -355,7 +355,7 @@ globalThis.tailwind.config = {
             </ol>
 
             <div class="pt-2 flex items-center justify-between gap-3">
-              <span class="font-body text-body-sm text-on-surface-variant">Interactive handoff</span>
+              <span id="audit-handoff-hint" class="font-body text-body-sm text-on-surface-variant">Running audit checks...</span>
               <button id="inspect-approval-btn" type="button" class="inline-flex items-center gap-1.5 px-4 py-2 rounded bg-crimson text-on-crimson hover:bg-crimson-hover font-label text-label-lg transition-colors duration-state-change cursor-pointer">
                 <span>Inspect approval queue</span>
                 <span class="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_forward</span>
@@ -406,6 +406,25 @@ globalThis.tailwind.config = {
         <!-- Top Row of 4 Summary Cards -->
         <section id="approval-summary-cards" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch" aria-label="Audit summary">
           <!-- Dynamically populated -->
+        </section>
+
+        <!-- Chat proposals (created by Ask LedgerLens; never paid automatically) -->
+        <section id="chat-proposals-section" class="bg-surface-card rounded-lg border border-outline-variant p-5 shadow-[0_2px_10px_rgba(31,47,87,0.05)]">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2">
+              <span class="inline-flex items-center justify-center w-8 h-8 rounded-full bg-primary-container text-on-primary-container shrink-0">
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">forum</span>
+              </span>
+              <div>
+                <h2 class="font-headline text-headline-sm text-on-surface">Chat proposals</h2>
+                <p class="font-body text-body-sm text-on-surface-variant">Proposals only. No payment was made and nothing here pays out automatically.</p>
+              </div>
+            </div>
+            <span id="chat-proposals-count" class="font-label text-label-md text-on-surface-variant tabular-nums">0 waiting</span>
+          </div>
+          <div id="chat-proposals-list" class="mt-4 flex flex-col gap-2.5">
+            <p class="font-body text-body-sm text-on-surface-variant">No proposals from chat yet.</p>
+          </div>
         </section>
 
         <!-- Main Split: Left Filterable Table + Right Sticky Proposed Actions & Lottie Sync -->
@@ -603,8 +622,8 @@ globalThis.tailwind.config = {
               <span class="material-symbols-outlined text-[16px]" aria-hidden="true">smart_display</span>
             </span>
             <div>
-              <h2 class="font-title text-title-md text-on-surface">Interactive Lottie Flow</h2>
-              <p class="font-mono text-mono-sm text-on-surface-variant" id="lottie-engine-label">State Machine · ledgerlens_flow</p>
+              <h2 class="font-title text-title-md text-on-surface">Interactive Workflow</h2>
+              <p class="font-mono text-mono-sm text-on-surface-variant" id="lottie-engine-label">Synced Agent Sequence</p>
             </div>
           </div>
           <span id="lottie-stage-badge" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-primary-container text-on-primary-container font-mono text-mono-sm">
@@ -612,19 +631,19 @@ globalThis.tailwind.config = {
           </span>
         </header>
 
-        <!-- Lottie Render Surface -->
+        <!-- Animation Render Surface -->
         <div class="lottie-stage-frame aspect-square w-full border border-outline-variant relative">
           <canvas id="lottie-canvas" class="w-full h-full cursor-pointer" width="500" height="500" aria-label="LedgerLens interactive workflow animation"></canvas>
           <div id="lottie-svg-fallback" hidden class="w-full h-full"></div>
           <div id="lottie-loading-overlay" class="absolute inset-0 flex flex-col items-center justify-center bg-surface-container-low/80 text-on-surface-variant gap-2">
             <span class="material-symbols-outlined text-[24px] animate-spin text-primary" aria-hidden="true">progress_activity</span>
-            <span class="font-label text-label-md">Loading .lottie state machine...</span>
+            <span class="font-label text-label-md">Loading interactive preview...</span>
           </div>
         </div>
 
         <!-- Segment Sync Controls -->
         <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
-          <div class="flex items-center gap-1" role="group" aria-label="Lottie segment controls">
+          <div class="flex items-center gap-1" role="group" aria-label="Workflow segment controls">
             <button type="button" data-lottie-seg="upload" class="lottie-seg-btn px-2 py-1 rounded text-label-sm font-label bg-primary text-on-primary cursor-pointer">Upload</button>
             <button type="button" data-lottie-seg="audit" class="lottie-seg-btn px-2 py-1 rounded text-label-sm font-label bg-surface-container-low text-on-surface-variant hover:bg-surface-container cursor-pointer">Audit</button>
             <button type="button" data-lottie-seg="approval" class="lottie-seg-btn px-2 py-1 rounded text-label-sm font-label bg-surface-container-low text-on-surface-variant hover:bg-surface-container cursor-pointer">Approve</button>
@@ -635,7 +654,7 @@ globalThis.tailwind.config = {
               <span class="material-symbols-outlined text-[15px]" aria-hidden="true">replay</span>
               <span>Replay</span>
             </button>
-            <button id="lottie-expand-btn" type="button" class="inline-flex items-center justify-center w-7 h-7 rounded border border-outline-variant bg-surface-card text-on-surface hover:bg-surface-container-low cursor-pointer" title="Expand Lottie view">
+            <button id="lottie-expand-btn" type="button" class="inline-flex items-center justify-center w-7 h-7 rounded border border-outline-variant bg-surface-card text-on-surface hover:bg-surface-container-low cursor-pointer" title="Expand workflow view">
               <span class="material-symbols-outlined text-[16px]" aria-hidden="true">open_in_full</span>
             </button>
           </div>
@@ -688,8 +707,8 @@ globalThis.tailwind.config = {
             <span class="material-symbols-outlined text-[20px]" aria-hidden="true">animation</span>
           </span>
           <div>
-            <h2 id="spotlight-title" class="font-headline text-headline-sm text-on-surface">LedgerLens Interactive Lottie Sequence</h2>
-            <p class="font-mono text-mono-sm text-on-surface-variant">LedgerLens_AI_Invoice_Audit_v1.lottie · 500×500 @ 30fps</p>
+            <h2 id="spotlight-title" class="font-headline text-headline-sm text-on-surface">LedgerLens Interactive Workflow Sequence</h2>
+            <p class="font-mono text-mono-sm text-on-surface-variant">Real-time 4-stage audit visualizer · 30fps</p>
           </div>
         </div>
         <button id="close-spotlight-modal" type="button" aria-label="Close spotlight" class="inline-flex items-center justify-center w-8 h-8 rounded text-on-surface-variant hover:bg-surface-container-low cursor-pointer">
@@ -698,6 +717,54 @@ globalThis.tailwind.config = {
       </header>
       <div id="spotlight-stage-host" class="w-full"></div>
     </dialog>
+
+    <!-- Ask LedgerLens: floating read-only chat helper -->
+    <button id="chat-launcher" type="button" aria-controls="chat-panel" aria-expanded="false"
+      class="chat-launcher inline-flex items-center gap-2 px-4 py-3 rounded-full bg-primary text-on-primary shadow-[0_8px_24px_rgba(31,47,87,0.24)] hover:bg-on-primary-container transition-colors cursor-pointer">
+      <span class="material-symbols-outlined text-[22px]" aria-hidden="true">forum</span>
+      <span class="chat-launcher-text font-label text-label-lg">Ask LedgerLens</span>
+    </button>
+
+    <aside id="chat-panel" class="chat-panel" hidden aria-labelledby="chat-title">
+      <header class="chat-header">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-primary text-on-primary shrink-0">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">forum</span>
+          </span>
+          <div class="min-w-0">
+            <h2 id="chat-title" class="font-headline text-headline-sm text-on-surface truncate">Ask LedgerLens</h2>
+            <p class="font-body text-body-sm text-on-surface-variant truncate">Read-only helper · bills, vendors, payments, flags</p>
+          </div>
+        </div>
+        <button id="chat-close" type="button" aria-label="Close chat"
+          class="inline-flex items-center justify-center w-8 h-8 rounded text-on-surface-variant hover:bg-surface-container-low cursor-pointer shrink-0">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
+        </button>
+      </header>
+
+      <div id="chat-messages" class="chat-messages" role="log" aria-live="polite" aria-relevant="additions">
+        <div class="chat-intro">
+          <p class="font-body text-body-md text-on-surface">Ask about a bill, vendor, payment, flag or the next loan EMI.</p>
+          <p class="font-body text-body-sm text-on-surface-variant mt-1">I can propose an action for your approval. I can't pay, freeze or edit anything from chat.</p>
+        </div>
+      </div>
+
+      <div id="chat-suggestions" class="chat-suggestions" aria-label="Suggested questions">
+        <button type="button" data-chat-suggestion="Why was this flagged?" class="chat-chip">Why was this flagged?</button>
+        <button type="button" data-chat-suggestion="What's pending?" class="chat-chip">What's pending?</button>
+        <button type="button" data-chat-suggestion="Next EMI?" class="chat-chip">Next EMI?</button>
+      </div>
+
+      <form id="chat-form" class="chat-form">
+        <label for="chat-input" class="sr-only">Ask LedgerLens</label>
+        <textarea id="chat-input" rows="1" maxlength="2000" placeholder="Ask about a bill, vendor or payment…"
+          class="chat-input"></textarea>
+        <button id="chat-send" type="submit" aria-label="Send question"
+          class="chat-send inline-flex items-center justify-center w-10 h-10 rounded-md bg-crimson text-on-crimson hover:bg-crimson-hover cursor-pointer shrink-0">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">send</span>
+        </button>
+      </form>
+    </aside>
 
     <!-- Toast Notification -->
     <div id="toast-container" hidden class="fixed bottom-6 right-6 z-50 toast-enter">
@@ -713,5 +780,6 @@ globalThis.tailwind.config = {
   </div>
 
   <script type="module" src="./app.js"></script>
+  <script type="module" src="./chat.js"></script>
 </body>
 </html>

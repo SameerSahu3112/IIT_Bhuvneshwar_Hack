@@ -1,10 +1,56 @@
+import os
 import sqlite3
+import uuid
+from datetime import datetime
+
 import pandas as pd
 
-DB_PATH = "data/bank_ledger.db"
+DB_PATH = os.getenv("LEDGERLENS_DB", "data/bank_ledger.db")
 
 
-def run_audit(csv_path="data/invoices.csv"):
+def make_batch_id():
+    """Create a sortable, human-readable batch id for one audit run."""
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    return f"LL-{stamp}-{uuid.uuid4().hex[:4].upper()}"
+
+
+def save_findings(results, batch_id, db_path=None):
+    """Persist one audit snapshot for the read-only chat tools.
+
+    This only stores results that the audit already computed. It does not
+    change any audit decision, reason, or status.
+    """
+    batch_id = batch_id or make_batch_id()
+    created_at = datetime.now().isoformat(timespec="microseconds")
+    conn = sqlite3.connect(db_path or DB_PATH)
+    cur = conn.cursor()
+    cur.executemany(
+        """
+        INSERT OR REPLACE INTO audit_findings
+            (batch_id, invoice_id, vendor, claimed_total, expected_total,
+             status, reasons, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        [
+            (
+                batch_id,
+                r["invoice_id"],
+                r["vendor"],
+                r["claimed_total"],
+                r["expected_total"],
+                r["status"],
+                r["reasons"],
+                created_at,
+            )
+            for r in results
+        ],
+    )
+    conn.commit()
+    conn.close()
+    return batch_id
+
+
+def run_audit(csv_path="data/invoices.csv", batch_id=None):
     df = pd.read_csv(csv_path)
     conn = sqlite3.connect(DB_PATH)
     cur = conn.cursor()
@@ -48,6 +94,9 @@ def run_audit(csv_path="data/invoices.csv"):
         })
 
     conn.close()
+
+    # Store the snapshot for the chat tools. Audit logic above is unchanged.
+    save_findings(results, batch_id or make_batch_id())
     return results
 
 

@@ -2,7 +2,7 @@
 
 const SEGMENTS = {
   upload: { start: 0, end: 80, loop: true, label: 'upload · frames 0–80' },
-  audit: { start: 80, end: 160, loop: false, label: 'audit · frames 80–160' },
+  audit: { start: 80, end: 160, loop: true, label: 'audit · frames 80–160' },
   approval: { start: 160, end: 250, loop: true, label: 'approval · frames 160–250' },
   report: { start: 250, end: 330, loop: false, label: 'report · frames 250–330' },
 };
@@ -184,7 +184,7 @@ const lottieController = {
           this.mode = 'dotlottie';
           this.instance = dl;
           loading.hidden = true;
-          engineLabel.textContent = 'dotLottie v2 · ledgerlens_flow';
+          engineLabel.textContent = 'Interactive Flow · Synced';
 
           // Try starting native state machine for interactive hotspots
           if (typeof dl.stateMachineLoad === 'function') {
@@ -246,13 +246,13 @@ const lottieController = {
       this.mode = 'lottie-web';
       this.instance = anim;
       loading.hidden = true;
-      engineLabel.textContent = 'Lottie SVG · Marker Sync';
+      engineLabel.textContent = 'Vector Flow · Synced';
       this.playSegment(this.currentSegment, true);
     } catch {
       loading.innerHTML = `
         <span class="material-symbols-outlined text-[28px] text-primary">animation</span>
         <span class="font-label text-label-md text-on-surface text-center px-4">
-          Lottie CDN unavailable offline — UI motion remains active.
+          Animation CDN unavailable offline — UI motion remains active.
         </span>
       `;
     }
@@ -261,12 +261,21 @@ const lottieController = {
   onStateMachineTransition(ev) {
     const nextState = ev?.toState;
     if (!nextState) return;
+    if (nextState === 'approval' && state.currentView === 'audit') {
+      const autoAdv = document.getElementById('auto-advance-toggle')?.checked;
+      if (autoAdv) {
+        this.updateSegmentButtons(nextState);
+        completeAuditImmediately({ skipLottie: true });
+      } else {
+        // Keep the user on the Audit page until they explicitly click Inspect approval queue
+        this.playSegment('audit', true);
+      }
+      return;
+    }
     this.updateSegmentButtons(nextState);
     if (nextState === 'audit' && state.currentView === 'upload') {
       if (!state.stagedMode) loadDemoBatch(false);
       startAuditFlow({ skipLottie: true });
-    } else if (nextState === 'approval' && state.currentView === 'audit') {
-      completeAuditImmediately({ skipLottie: true });
     } else if (nextState === 'report' && state.currentView === 'approval') {
       executeConfirmedActions({ skipLottie: true });
     } else if (nextState === 'upload' && (state.currentView === 'approval' || state.currentView === 'report')) {
@@ -386,6 +395,9 @@ function navigateTo(viewName, opts = {}) {
   if (viewName === 'approval') renderApprovalQueue();
   if (viewName === 'report') renderCfoReport();
   if (viewName === 'vendor-memory') renderVendorMemory();
+
+  // Let the read-only chat helper refresh its proposal list.
+  window.dispatchEvent(new CustomEvent('ledgerlens:view-change', { detail: { view: viewName } }));
 }
 
 // ============================================================================
@@ -777,10 +789,18 @@ function startAuditFlow(opts = {}) {
   const logList = document.getElementById('live-activity-log');
   logList.innerHTML = '';
   document.getElementById('audit-skeleton').hidden = false;
+  const handoffHint = document.getElementById('audit-handoff-hint');
+  if (handoffHint) {
+    handoffHint.textContent = 'Running audit checks...';
+    handoffHint.className = 'font-body text-body-sm text-on-surface-variant';
+  }
+
+  const progressBar = document.getElementById('audit-progress-bar');
+  progressBar.className = 'h-full progress-shimmer rounded-full transition-all duration-300';
 
   const setProgress = (pct) => {
     document.getElementById('audit-progress-pct').textContent = `${pct}%`;
-    document.getElementById('audit-progress-bar').style.width = `${pct}%`;
+    progressBar.style.width = `${pct}%`;
     document.querySelector('[role="progressbar"]').setAttribute('aria-valuenow', String(pct));
   };
 
@@ -815,14 +835,23 @@ function startAuditFlow(opts = {}) {
       if (entries[step.logIdx]) {
         appendLogEntry(logList, entries[step.logIdx]);
       }
-      if (step.pct === 100 && entries[5]) {
-        appendLogEntry(logList, entries[5]);
+      if (step.pct === 100) {
+        clearInterval(state.auditTimerHandle);
+        if (entries[5]) {
+          appendLogEntry(logList, entries[5]);
+        }
         document.getElementById('audit-skeleton').hidden = true;
+        progressBar.className = 'h-full bg-clean rounded-full transition-all duration-300';
+        document.getElementById('audit-heading').textContent = `Audit complete — Batch #${state.batchId}`;
+        if (handoffHint) {
+          handoffHint.textContent = 'Audit complete · ready to review';
+          handoffHint.className = 'font-label text-label-md text-clean';
+        }
         state.auditDurationSeconds = Math.max(elapsed, 3);
         if (document.getElementById('auto-advance-toggle').checked) {
           const navT = setTimeout(() => {
             if (state.currentView === 'audit') navigateTo('approval');
-          }, 850);
+          }, 1200);
           state.auditTimeouts.push(navT);
         }
       }
@@ -999,7 +1028,17 @@ function renderApprovalQueue() {
           </td>
           <td class="px-4 py-3.5 text-right font-body text-body-md tabular-nums text-on-surface whitespace-nowrap">${formatINR(inv.claimed_total)}</td>
           <td class="px-4 py-3.5 whitespace-nowrap">${badge}</td>
-          <td class="px-4 py-3.5 font-body text-body-sm text-on-surface-variant">${inv.reason_short}</td>
+          <td class="px-4 py-3.5 font-body text-body-sm text-on-surface-variant">
+            <span class="inline-flex items-center gap-2">
+              <span>${inv.reason_short}</span>
+              ${inv.status === 'FLAGGED'
+                ? `<button type="button" data-ask-why="${inv.invoice_id}" class="ask-why-btn" aria-label="Ask LedgerLens why ${inv.invoice_id} was flagged">
+                     <span class="material-symbols-outlined text-[13px]" aria-hidden="true">forum</span>
+                     Ask why
+                   </button>`
+                : ''}
+            </span>
+          </td>
           <td class="px-4 py-3.5 font-label text-label-md ${actionColor} whitespace-nowrap">${inv.proposed_action}</td>
         </tr>
         <tr id="ev-${inv.invoice_id}" ${expanded ? '' : 'hidden'} class="evidence-row bg-surface-container-low evidence-enter">

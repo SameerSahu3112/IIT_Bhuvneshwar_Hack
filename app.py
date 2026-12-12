@@ -5,12 +5,16 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from google import genai
+from pydantic import ValidationError
 from starlette.applications import Starlette
+from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from audit_tools import DB_PATH, release_payout, run_audit
+from audit_tools import DB_PATH, make_batch_id, release_payout, run_audit
+from chat_service import ChatRequest, answer_chat
+from chat_tools import list_proposals
 
 load_dotenv()
 mimetypes.add_type("application/zip", ".lottie")
@@ -21,10 +25,23 @@ DATA_DIR = BASE_DIR / "data"
 SKILL_PATH = BASE_DIR / "skills" / "expense_audit_SKILL.md"
 
 
+_db_ready = False
+
+
 def ensure_db_initialized():
-    """Ensure SQLite bank_ledger.db exists using setup_db.py schema & seed data."""
-    if not os.path.exists(DB_PATH):
-        import setup_db  # noqa: F401
+    """Create or migrate bank_ledger.db using setup_db.py.
+
+    init_db() is idempotent (CREATE TABLE IF NOT EXISTS + INSERT OR REPLACE),
+    so an existing database from an earlier demo run gains the new tables
+    (audit_findings, loans, proposals) instead of raising "no such table".
+    """
+    global _db_ready
+    if _db_ready and os.path.exists(DB_PATH):
+        return
+    import setup_db
+
+    setup_db.init_db(DB_PATH)
+    _db_ready = True
 
 
 def generate_cfo_brief(results):
@@ -80,20 +97,22 @@ async def api_audit(request):
     ensure_db_initialized()
     payload = await request.json()
     source = payload.get("source", "workspace")
+    batch_id = payload.get("batch_id") or make_batch_id()
 
     if source == "csv" and payload.get("csv_text"):
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         csv_path = DATA_DIR / "uploaded_invoices.csv"
         csv_path.write_text(payload["csv_text"], encoding="utf-8")
-        results = run_audit(str(csv_path))
+        results = run_audit(str(csv_path), batch_id=batch_id)
     else:
-        results = run_audit(str(DATA_DIR / "invoices.csv"))
+        results = run_audit(str(DATA_DIR / "invoices.csv"), batch_id=batch_id)
 
     brief, brief_source = generate_cfo_brief(results)
     return JSONResponse({
         "results": results,
         "brief": brief,
         "brief_source": brief_source,
+        "batch_id": batch_id,
     })
 
 
@@ -191,10 +210,36 @@ async def api_cfo_brief(request):
     return JSONResponse({"brief": brief, "brief_source": brief_source})
 
 
+async def api_chat(request):
+    try:
+        payload = ChatRequest.model_validate(await request.json())
+    except ValidationError as exc:
+        return JSONResponse(
+            {"error": "invalid_request", "details": exc.errors(include_url=False)},
+            status_code=422,
+        )
+    except ValueError:
+        return JSONResponse({"error": "invalid_json"}, status_code=400)
+
+    result = await run_in_threadpool(
+        answer_chat,
+        payload.message,
+        [turn.model_dump() for turn in payload.history],
+    )
+    return JSONResponse(result)
+
+
+async def api_proposals(request):
+    ensure_db_initialized()
+    return JSONResponse(list_proposals())
+
+
 routes = [
     Route("/api/health", health, methods=["GET"]),
     Route("/api/audit", api_audit, methods=["POST"]),
     Route("/api/cfo-brief", api_cfo_brief, methods=["POST"]),
+    Route("/api/chat", api_chat, methods=["POST"]),
+    Route("/api/proposals", api_proposals, methods=["GET"]),
     Route("/api/approve", api_approve, methods=["POST"]),
     Route("/api/vendors", api_vendors, methods=["GET"]),
     Route("/api/vendors/clear", api_clear_vendor, methods=["POST"]),
