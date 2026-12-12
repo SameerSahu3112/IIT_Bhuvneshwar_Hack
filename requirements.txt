@@ -1,4 +1,5 @@
 pandas
 python-dotenv
-streamlit
 google-genai
+starlette
+uvicorn

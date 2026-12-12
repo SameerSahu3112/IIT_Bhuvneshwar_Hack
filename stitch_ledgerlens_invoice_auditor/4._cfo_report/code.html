@@ -1,0 +1,358 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CFO Report — LedgerLens</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#1F2F57',
+        'on-primary': '#FFFFFF',
+        'primary-container': '#EEF0FF',
+        'on-primary-container': '#071941',
+        'crimson': '#A8182B',
+        'on-crimson': '#FFFFFF',
+        'crimson-hover': '#8C1222',
+        'crimson-container': '#FFEDEC',
+        'on-crimson-container': '#680013',
+        'warm-cream': '#FBF4EE',
+        'surface': '#FBF4EE',
+        'surface-card': '#FFFFFF',
+        'surface-container-low': '#F6F0EA',
+        'surface-container': '#EFE7DF',
+        'surface-container-high': '#E8E1DB',
+        'on-surface': '#1F2F57',
+        'on-surface-variant': '#45464E',
+        'outline': '#75777F',
+        'outline-variant': '#DDD6CE',
+        'clean': '#016D38',
+        'on-clean': '#FFFFFF',
+        'clean-container': '#E3F9EC',
+        'on-clean-container': '#00210D',
+        'error': '#B91D20',
+        'on-error': '#FFFFFF',
+        'error-container': '#FFEDEA',
+        'on-error-container': '#690007',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FFEDE3',
+        'on-warning-container': '#4D2600',
+        'policy': '#895200',
+        'on-policy': '#FFFFFF',
+        'policy-container': '#FEF3C7',
+        'on-policy-container': '#451A03',
+        'repeat': '#6D28D9',
+        'on-repeat': '#FFFFFF',
+        'repeat-container': '#F3E8FF',
+        'on-repeat-container': '#250059',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '10px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '32px',
+      },
+      fontFamily: {
+        'display': ['"Inter"', 'sans-serif'],
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-sm': ['18px', { lineHeight: '24px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '150ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Source+Code+Pro:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; } [hidden] { display: none !important; }</style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-[1024px] flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Persistent Top Bar -->
+    <header class="sticky top-0 z-30 bg-surface-card border-b border-outline-variant">
+      <div class="max-w-[1440px] mx-auto px-5 lg:px-page-margin h-16 flex items-center justify-between gap-4">
+        <a href="../upload/UploadBatch.html" class="flex items-center gap-2.5 shrink-0">
+          <span class="inline-flex items-center justify-center w-9 h-9 rounded bg-primary text-on-primary">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">fact_check</span>
+          </span>
+          <span class="font-headline text-headline-sm text-on-surface tracking-tight">LedgerLens</span>
+        </a>
+
+        <nav aria-label="Audit workflow steps" data-component-id="stepper-workflow" data-component-type="stepper" data-component-variant="workflow" class="hidden md:flex items-center gap-1.5">
+          <a href="../upload/UploadBatch.html" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-clean-container text-on-clean-container">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">check_circle</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md">Upload</span>
+          </a>
+          <span class="material-symbols-outlined text-[16px] text-on-surface-variant" aria-hidden="true">chevron_right</span>
+          <a href="../live-audit/LiveAuditProgress.html" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-clean-container text-on-clean-container">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">check_circle</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md">Audit</span>
+          </a>
+          <span class="material-symbols-outlined text-[16px] text-on-surface-variant" aria-hidden="true">chevron_right</span>
+          <a href="../approval/ApprovalQueue.html" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-clean-container text-on-clean-container">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">check_circle</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md">Approve</span>
+          </a>
+          <span class="material-symbols-outlined text-[16px] text-on-surface-variant" aria-hidden="true">chevron_right</span>
+          <a href="../cfo-report/CfoReport.html" aria-current="step" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary text-on-primary">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">summarize</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md">Report</span>
+          </a>
+        </nav>
+
+        <div class="flex items-center gap-3 shrink-0">
+          <a href="../vendor-memory/VendorMemory.html" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">history</span>
+            <span class="font-label text-label-md">Vendor Memory</span>
+          </a>
+          <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container-low border border-outline-variant font-mono text-mono-sm text-on-surface tabular-nums">
+            <span class="material-symbols-outlined text-[14px] text-on-surface-variant" aria-hidden="true">tag</span>
+            Batch #LL-2026-084
+          </span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="flex-1 max-w-[1440px] w-full mx-auto px-5 lg:px-page-margin pt-8 pb-24 flex flex-col gap-6">
+
+      <!-- Report Header & Action Buttons -->
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+          <span class="inline-flex items-center justify-center w-11 h-11 rounded-full bg-clean-container text-on-clean-container shrink-0">
+            <span class="material-symbols-outlined text-[24px]" aria-hidden="true">verified</span>
+          </span>
+          <div>
+            <h1 class="font-headline text-display-lg-mobile lg:text-display-lg text-on-surface tabular-nums">Audit complete in 1m 48s</h1>
+            <p class="font-body text-body-md text-on-surface-variant">Batch #LL-2026-084 · Signed off on 12 Dec 2026</p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-3">
+          <button id="download-csv-btn" data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded bg-surface-card text-primary border border-outline-variant hover:bg-surface-container-low transition-colors duration-state-change cursor-pointer">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">download</span>
+            <span data-design-text-token="label-lg" class="font-label text-label-lg">Download audit log (CSV)</span>
+          </button>
+
+          <a href="../upload/UploadBatch.html" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded bg-crimson text-on-crimson hover:bg-crimson-hover transition-colors duration-state-change shadow-sm">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">add_circle</span>
+            <span data-design-text-token="label-lg" class="font-label text-label-lg">Run next batch</span>
+          </a>
+        </div>
+      </div>
+
+      <!-- Big Metric Cards -->
+      <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch" aria-label="Batch financial summary">
+        <article class="h-full bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col justify-between gap-3">
+          <div class="flex items-center justify-between">
+            <span class="font-label text-label-md text-on-surface-variant">Money saved</span>
+            <span class="inline-flex items-center justify-center w-8 h-8 rounded-full bg-clean-container text-on-clean-container">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">savings</span>
+            </span>
+          </div>
+          <p class="font-headline text-display-lg-mobile text-clean tabular-nums">₹20,400</p>
+          <span class="font-body text-body-sm text-on-surface-variant">Duplicate + GST overcharge prevented</span>
+        </article>
+
+        <article class="h-full bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col justify-between gap-3">
+          <div class="flex items-center justify-between">
+            <span class="font-label text-label-md text-on-surface-variant">Payments released</span>
+            <span class="inline-flex items-center justify-center w-8 h-8 rounded-full bg-primary-container text-on-primary-container">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">payments</span>
+            </span>
+          </div>
+          <p class="font-headline text-display-lg-mobile text-on-surface tabular-nums">18 · ₹42,000</p>
+          <span class="font-body text-body-sm text-on-surface-variant">Queued for NEFT/IMPS settlement</span>
+        </article>
+
+        <article class="h-full bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col justify-between gap-3">
+          <div class="flex items-center justify-between">
+            <span class="font-label text-label-md text-on-surface-variant">Held</span>
+            <span class="inline-flex items-center justify-center w-8 h-8 rounded-full bg-warning-container text-on-warning-container">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">pause_circle</span>
+            </span>
+          </div>
+          <p class="font-headline text-display-lg-mobile text-on-surface tabular-nums">2 · ₹26,200</p>
+          <span class="font-body text-body-sm text-on-surface-variant">Awaiting GST credit note &amp; PO review</span>
+        </article>
+
+        <article class="h-full bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col justify-between gap-3">
+          <div class="flex items-center justify-between">
+            <span class="font-label text-label-md text-on-surface-variant">Frozen</span>
+            <span class="inline-flex items-center justify-center w-8 h-8 rounded-full bg-error-container text-on-error-container">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">ac_unit</span>
+            </span>
+          </div>
+          <p class="font-headline text-display-lg-mobile text-error tabular-nums">1 · ₹18,400</p>
+          <span class="font-body text-body-sm text-on-surface-variant">Blocked duplicate payout</span>
+        </article>
+      </section>
+
+      <!-- Main Grid: Summary + Top Issues + Audit Trail + Memory Updated -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+        <!-- Left 8 Columns: Executive Summary + Top Issues -->
+        <section class="lg:col-span-8 flex flex-col gap-6">
+          <article class="bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col gap-3">
+            <h2 class="font-headline text-headline-sm text-on-surface">Executive summary</h2>
+            <p class="font-body text-body-lg text-on-surface-variant text-pretty max-w-prose">
+              Out of 21 vendor invoices submitted in Batch #LL-2026-084, 18 clean bills totaling ₹42,000 were approved for payment. LedgerLens prevented ₹20,400 in erroneous payouts by catching one already-settled duplicate bill (₹18,400) and one ₹2,000 GST calculation overcharge, while holding one ₹12,400 expense for policy sign-off.
+            </p>
+          </article>
+
+          <!-- Top Issues -->
+          <article class="bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col gap-4">
+            <h2 class="font-headline text-headline-sm text-on-surface">Top issues caught</h2>
+            <ul class="flex flex-col gap-3">
+              <li class="flex items-start justify-between gap-4 p-4 rounded-md bg-error-container/40 border border-outline-variant">
+                <div class="flex items-start gap-3">
+                  <span class="material-symbols-outlined text-[20px] text-error mt-0.5 shrink-0" aria-hidden="true">content_copy</span>
+                  <div>
+                    <p class="font-title text-title-md text-on-surface">INV-2041 · Sharma Traders</p>
+                    <p class="font-body text-body-sm text-on-surface-variant mt-0.5">Duplicate of settled bank ledger entry L-2291 (paid 6 Dec). Payment frozen.</p>
+                  </div>
+                </div>
+                <span class="font-title text-title-md text-error tabular-nums shrink-0">₹18,400 saved</span>
+              </li>
+
+              <li class="flex items-start justify-between gap-4 p-4 rounded-md bg-warning-container/40 border border-outline-variant">
+                <div class="flex items-start gap-3">
+                  <span class="material-symbols-outlined text-[20px] text-warning mt-0.5 shrink-0" aria-hidden="true">calculate</span>
+                  <div>
+                    <p class="font-title text-title-md text-on-surface">INV-2048 · Kaveri Cloud Services</p>
+                    <p class="font-body text-body-sm text-on-surface-variant mt-0.5">Python sandbox computed ₹11,800 vs. stated ₹13,800. Correction email dispatched.</p>
+                  </div>
+                </div>
+                <span class="font-title text-title-md text-warning tabular-nums shrink-0">₹2,000 saved</span>
+              </li>
+            </ul>
+          </article>
+        </section>
+
+        <!-- Right 4 Columns: Memory Updated + Compact Audit Trail -->
+        <aside class="lg:col-span-4 flex flex-col gap-6">
+          <!-- Memory Updated Card -->
+          <article class="bg-surface-card rounded-lg border border-repeat/30 p-5 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col gap-3">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="inline-flex items-center justify-center w-8 h-8 rounded-full bg-repeat-container text-on-repeat-container">
+                  <span class="material-symbols-outlined text-[18px]" aria-hidden="true">history</span>
+                </span>
+                <h2 class="font-title text-title-md text-on-surface">Memory updated</h2>
+              </div>
+              <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-error-container text-on-error-container font-label text-label-md">
+                <span class="material-symbols-outlined text-[13px]" aria-hidden="true">warning</span>
+                High risk
+              </span>
+            </div>
+            <p class="font-body text-body-md text-on-surface">
+              Vendor Sharma Traders now has 2 flags, risk raised to High.
+            </p>
+            <a href="../vendor-memory/VendorMemory.html" class="inline-flex items-center gap-1 font-label text-label-md text-primary hover:underline">
+              <span>Inspect vendor memory</span>
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_forward</span>
+            </a>
+          </article>
+
+          <!-- Compact Audit Trail -->
+          <article class="bg-surface-card rounded-lg border border-outline-variant p-5 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col gap-4">
+            <h2 class="font-title text-title-md text-on-surface">Audit trail</h2>
+            <ul class="flex flex-col gap-3">
+              <li class="flex items-start gap-2.5">
+                <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums shrink-0 mt-0.5">11:14:50</span>
+                <p class="font-body text-body-sm text-on-surface">Ananya M. (Finance Lead) approved release of 18 clean bills (₹42,000).</p>
+              </li>
+              <li class="flex items-start gap-2.5">
+                <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums shrink-0 mt-0.5">11:14:50</span>
+                <p class="font-body text-body-sm text-on-surface">Ananya M. froze INV-2041 (₹18,400) &amp; flagged Sharma Traders.</p>
+              </li>
+              <li class="flex items-start gap-2.5">
+                <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums shrink-0 mt-0.5">11:14:51</span>
+                <p class="font-body text-body-sm text-on-surface">LedgerLens dispatched GST correction request for INV-2048.</p>
+              </li>
+            </ul>
+          </article>
+        </aside>
+
+      </div>
+    </main>
+
+    <!-- Toast Notification -->
+    <div id="toast-container" hidden class="fixed bottom-6 right-6 z-50">
+      <div role="status" aria-live="polite" data-component-id="toast-success" data-component-type="toast" data-component-variant="success" class="inline-flex items-center gap-3 px-4 py-3 rounded-md bg-surface-card border border-outline-variant shadow-[0_8px_24px_rgba(31,47,87,0.12)] text-on-surface">
+        <span class="material-symbols-outlined text-[20px] text-clean" aria-hidden="true">check_circle</span>
+        <span data-design-text-token="body-md" class="font-body text-body-md">Prepared audit_log_LL-2026-084.csv (21 entries)</span>
+        <button id="toast-close" type="button" aria-label="Dismiss feedback" class="inline-flex items-center justify-center w-7 h-7 rounded text-on-surface-variant hover:bg-surface-container-low cursor-pointer">
+          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
+        </button>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    (function () {
+      var toast = document.getElementById('toast-container');
+      document.getElementById('download-csv-btn').addEventListener('click', function () {
+        toast.hidden = false;
+      });
+      document.getElementById('toast-close').addEventListener('click', function () {
+        toast.hidden = true;
+      });
+    })();
+  </script>
+
+
+</body></html>

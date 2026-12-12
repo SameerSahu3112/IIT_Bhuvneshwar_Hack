@@ -1,0 +1,673 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Approval Queue — LedgerLens</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#1F2F57',
+        'on-primary': '#FFFFFF',
+        'primary-container': '#EEF0FF',
+        'on-primary-container': '#071941',
+        'crimson': '#A8182B',
+        'on-crimson': '#FFFFFF',
+        'crimson-hover': '#8C1222',
+        'crimson-container': '#FFEDEC',
+        'on-crimson-container': '#680013',
+        'warm-cream': '#FBF4EE',
+        'surface': '#FBF4EE',
+        'surface-card': '#FFFFFF',
+        'surface-container-low': '#F6F0EA',
+        'surface-container': '#EFE7DF',
+        'surface-container-high': '#E8E1DB',
+        'on-surface': '#1F2F57',
+        'on-surface-variant': '#45464E',
+        'outline': '#75777F',
+        'outline-variant': '#DDD6CE',
+        'clean': '#016D38',
+        'on-clean': '#FFFFFF',
+        'clean-container': '#E3F9EC',
+        'on-clean-container': '#00210D',
+        'error': '#B91D20',
+        'on-error': '#FFFFFF',
+        'error-container': '#FFEDEA',
+        'on-error-container': '#690007',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FFEDE3',
+        'on-warning-container': '#4D2600',
+        'policy': '#895200',
+        'on-policy': '#FFFFFF',
+        'policy-container': '#FEF3C7',
+        'on-policy-container': '#451A03',
+        'repeat': '#6D28D9',
+        'on-repeat': '#FFFFFF',
+        'repeat-container': '#F3E8FF',
+        'on-repeat-container': '#250059',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '10px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '20px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '32px',
+        'page-margin': '32px',
+      },
+      fontFamily: {
+        'display': ['"Inter"', 'sans-serif'],
+        'headline': ['"Inter"', 'sans-serif'],
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.3px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-sm': ['18px', { lineHeight: '24px', letterSpacing: '-0.1px', fontWeight: '600' }],
+        'title-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '150ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Source+Code+Pro:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; } [hidden] { display: none !important; }</style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-[1024px] flex flex-col" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Persistent Top Bar -->
+    <header class="sticky top-0 z-30 bg-surface-card border-b border-outline-variant">
+      <div class="max-w-[1440px] mx-auto px-5 lg:px-page-margin h-16 flex items-center justify-between gap-4">
+        <a href="../upload/UploadBatch.html" class="flex items-center gap-2.5 shrink-0">
+          <span class="inline-flex items-center justify-center w-9 h-9 rounded bg-primary text-on-primary">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">fact_check</span>
+          </span>
+          <span class="font-headline text-headline-sm text-on-surface tracking-tight">LedgerLens</span>
+        </a>
+
+        <nav aria-label="Audit workflow steps" data-component-id="stepper-workflow" data-component-type="stepper" data-component-variant="workflow" class="hidden md:flex items-center gap-1.5">
+          <a href="../upload/UploadBatch.html" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-clean-container text-on-clean-container">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">check_circle</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md">Upload</span>
+          </a>
+          <span class="material-symbols-outlined text-[16px] text-on-surface-variant" aria-hidden="true">chevron_right</span>
+          <a href="../live-audit/LiveAuditProgress.html" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-clean-container text-on-clean-container">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">check_circle</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md">Audit</span>
+          </a>
+          <span class="material-symbols-outlined text-[16px] text-on-surface-variant" aria-hidden="true">chevron_right</span>
+          <a href="../approval/ApprovalQueue.html" aria-current="step" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary text-on-primary">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">pending_actions</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md">Approve</span>
+          </a>
+          <span class="material-symbols-outlined text-[16px] text-on-surface-variant" aria-hidden="true">chevron_right</span>
+          <a href="../cfo-report/CfoReport.html" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container-low text-on-surface-variant hover:bg-surface-container transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[16px]" aria-hidden="true">summarize</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md">Report</span>
+          </a>
+        </nav>
+
+        <div class="flex items-center gap-3 shrink-0">
+          <a href="../vendor-memory/VendorMemory.html" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface transition-colors duration-state-change">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">history</span>
+            <span class="font-label text-label-md">Vendor Memory</span>
+          </a>
+          <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container-low border border-outline-variant font-mono text-mono-sm text-on-surface tabular-nums">
+            <span class="material-symbols-outlined text-[14px] text-on-surface-variant" aria-hidden="true">tag</span>
+            Batch #LL-2026-084
+          </span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="flex-1 max-w-[1440px] w-full mx-auto px-5 lg:px-page-margin py-8 flex flex-col gap-6">
+
+      <!-- Agent Paused Banner -->
+      <div role="status" class="bg-surface-card rounded-lg border border-outline-variant px-5 py-3.5 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <span class="inline-flex items-center justify-center w-8 h-8 rounded-full bg-policy-container text-on-policy-container shrink-0">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">pause_circle</span>
+          </span>
+          <p class="font-title text-title-md text-on-surface">Agent paused: waiting for your approval.</p>
+        </div>
+        <span class="font-body text-body-sm text-on-surface-variant">Review flagged evidence on the left, then approve or reject proposed actions on the right.</span>
+      </div>
+
+      <!-- Top Row of 4 Summary Cards -->
+      <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch" aria-label="Audit summary">
+        <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="h-full bg-surface-card rounded-lg border border-outline-variant p-5 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex items-start justify-between gap-3">
+          <div class="flex flex-col gap-1">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Ready to pay</span>
+            <p data-design-text-token="title-lg" class="font-title text-title-lg text-on-surface tabular-nums">18 Clean · ₹42,000</p>
+          </div>
+          <span class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-clean-container text-on-clean-container shrink-0">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">check_circle</span>
+          </span>
+        </article>
+
+        <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="h-full bg-surface-card rounded-lg border border-outline-variant p-5 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex items-start justify-between gap-3">
+          <div class="flex flex-col gap-1">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Already settled</span>
+            <p data-design-text-token="title-lg" class="font-title text-title-lg text-on-surface tabular-nums">1 Duplicate · ₹18,400</p>
+          </div>
+          <span class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-error-container text-on-error-container shrink-0">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">content_copy</span>
+          </span>
+        </article>
+
+        <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="h-full bg-surface-card rounded-lg border border-outline-variant p-5 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex items-start justify-between gap-3">
+          <div class="flex flex-col gap-1">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Sandbox mismatch</span>
+            <p data-design-text-token="title-lg" class="font-title text-title-lg text-on-surface tabular-nums">1 Math error · ₹2,000 overcharge</p>
+          </div>
+          <span class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-warning-container text-on-warning-container shrink-0">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">calculate</span>
+          </span>
+        </article>
+
+        <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="h-full bg-surface-card rounded-lg border border-outline-variant p-5 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex items-start justify-between gap-3">
+          <div class="flex flex-col gap-1">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-on-surface-variant">Threshold check</span>
+            <p data-design-text-token="title-lg" class="font-title text-title-lg text-on-surface tabular-nums">1 Policy review · over ₹10,000</p>
+          </div>
+          <span class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-policy-container text-on-policy-container shrink-0">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">policy</span>
+          </span>
+        </article>
+      </section>
+
+      <!-- Main Split: Left Filterable Table + Right Sticky Proposed Actions -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+        <!-- Left 8 Columns: Filterable Invoice Table -->
+        <section class="lg:col-span-8 flex flex-col gap-4">
+          <!-- Filter Bar -->
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Filter invoices by status">
+              <button data-filter="all" aria-pressed="true" type="button" class="filter-chip inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-primary text-on-primary font-label text-label-md cursor-pointer">
+                <span class="material-symbols-outlined text-[15px]" aria-hidden="true">filter_list</span>
+                All (21)
+              </button>
+              <button data-filter="flagged" aria-pressed="false" type="button" class="filter-chip inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-surface-card text-on-surface border border-outline-variant hover:bg-surface-container-low font-label text-label-md cursor-pointer">
+                <span class="material-symbols-outlined text-[15px] text-error" aria-hidden="true">flag</span>
+                Flagged (3)
+              </button>
+              <button data-filter="clean" aria-pressed="false" type="button" class="filter-chip inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-surface-card text-on-surface border border-outline-variant hover:bg-surface-container-low font-label text-label-md cursor-pointer">
+                <span class="material-symbols-outlined text-[15px] text-clean" aria-hidden="true">check_circle</span>
+                Clean (18)
+              </button>
+              <button data-filter="unverified" aria-pressed="false" type="button" class="filter-chip inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-surface-card text-on-surface border border-outline-variant hover:bg-surface-container-low font-label text-label-md cursor-pointer">
+                <span class="material-symbols-outlined text-[15px] text-warning" aria-hidden="true">sync_problem</span>
+                Unverified (0)
+              </button>
+            </div>
+            <span class="font-body text-body-sm text-on-surface-variant">Click any row to inspect evidence</span>
+          </div>
+
+          <!-- Table Container -->
+          <div data-component-id="table-interactive" data-component-type="table" data-component-variant="interactive" class="bg-surface-card rounded-lg border border-outline-variant shadow-[0_2px_10px_rgba(31,47,87,0.05)] overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead class="bg-surface-container-low border-b border-outline-variant">
+                <tr>
+                  <th scope="col" class="px-4 py-3 text-on-surface-variant font-label text-label-md">Invoice #</th>
+                  <th scope="col" class="px-4 py-3 text-on-surface-variant font-label text-label-md">Vendor</th>
+                  <th scope="col" class="px-4 py-3 text-right text-on-surface-variant font-label text-label-md">Amount</th>
+                  <th scope="col" class="px-4 py-3 text-on-surface-variant font-label text-label-md">Status</th>
+                  <th scope="col" class="px-4 py-3 text-on-surface-variant font-label text-label-md">Reason</th>
+                  <th scope="col" class="px-4 py-3 text-on-surface-variant font-label text-label-md">Proposed action</th>
+                </tr>
+              </thead>
+              <tbody id="invoice-tbody" class="divide-y divide-outline-variant">
+
+                <!-- Row 1: Duplicate (Expanded by default) -->
+                <tr data-status="flagged" class="invoice-row hover:bg-surface-container-low/60 cursor-pointer transition-colors duration-state-change" data-target="ev-2041">
+                  <td class="px-4 py-3.5 font-mono text-mono-md text-on-surface whitespace-nowrap">
+                    <span class="inline-flex items-center gap-1.5">
+                      <span class="material-symbols-outlined text-[16px] text-on-surface-variant" aria-hidden="true">expand_more</span>
+                      INV-2041
+                    </span>
+                  </td>
+                  <td class="px-4 py-3.5">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span class="font-body text-body-md text-on-surface">Sharma Traders</span>
+                      <span data-component-id="chip-repeat-offender" data-component-type="chip" data-component-variant="status" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-repeat-container text-on-repeat-container whitespace-nowrap">
+                        <span class="material-symbols-outlined text-[13px]" aria-hidden="true">history</span>
+                        <span data-design-text-token="label-md" class="font-label text-label-md">Repeat offender</span>
+                      </span>
+                    </div>
+                  </td>
+                  <td class="px-4 py-3.5 text-right font-body text-body-md tabular-nums text-on-surface whitespace-nowrap">₹18,400</td>
+                  <td class="px-4 py-3.5 whitespace-nowrap">
+                    <span data-component-id="chip-duplicate" data-component-type="chip" data-component-variant="status" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-error-container text-on-error-container">
+                      <span class="material-symbols-outlined text-[14px]" aria-hidden="true">content_copy</span>
+                      <span data-design-text-token="label-md" class="font-label text-label-md">Duplicate</span>
+                    </span>
+                  </td>
+                  <td class="px-4 py-3.5 font-body text-body-sm text-on-surface-variant">Paid on 6 Dec</td>
+                  <td class="px-4 py-3.5 font-label text-label-md text-error whitespace-nowrap">Freeze payment</td>
+                </tr>
+                <tr id="ev-2041" data-status="flagged" class="evidence-row bg-surface-container-low">
+                  <td colspan="6" class="px-5 py-3.5">
+                    <div class="flex items-start gap-2.5">
+                      <span class="material-symbols-outlined text-[18px] text-error mt-0.5 shrink-0" aria-hidden="true">fact_check</span>
+                      <div class="flex flex-col gap-0.5">
+                        <span class="font-label text-label-md text-on-surface">EVIDENCE</span>
+                        <span class="font-mono text-mono-sm text-on-surface-variant">Matches ledger entry L-2291, paid 6 Dec, ₹18,400</span>
+                      </div>
+                    </div>
+                  </td>
+                </tr>
+
+                <!-- Row 2: Math / GST Error (Expanded by default) -->
+                <tr data-status="flagged" class="invoice-row hover:bg-surface-container-low/60 cursor-pointer transition-colors duration-state-change" data-target="ev-2048">
+                  <td class="px-4 py-3.5 font-mono text-mono-md text-on-surface whitespace-nowrap">
+                    <span class="inline-flex items-center gap-1.5">
+                      <span class="material-symbols-outlined text-[16px] text-on-surface-variant" aria-hidden="true">expand_more</span>
+                      INV-2048
+                    </span>
+                  </td>
+                  <td class="px-4 py-3.5 font-body text-body-md text-on-surface">Kaveri Cloud Services</td>
+                  <td class="px-4 py-3.5 text-right font-body text-body-md tabular-nums text-on-surface whitespace-nowrap">₹13,800</td>
+                  <td class="px-4 py-3.5 whitespace-nowrap">
+                    <span data-component-id="chip-math-error" data-component-type="chip" data-component-variant="status" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container">
+                      <span class="material-symbols-outlined text-[14px]" aria-hidden="true">calculate</span>
+                      <span data-design-text-token="label-md" class="font-label text-label-md">Math error</span>
+                    </span>
+                  </td>
+                  <td class="px-4 py-3.5 font-body text-body-sm text-on-surface-variant">₹2,000 overcharge</td>
+                  <td class="px-4 py-3.5 font-label text-label-md text-warning whitespace-nowrap">Request correction</td>
+                </tr>
+                <tr id="ev-2048" data-status="flagged" class="evidence-row bg-surface-container-low">
+                  <td colspan="6" class="px-5 py-3.5">
+                    <div class="flex items-start gap-2.5">
+                      <span class="material-symbols-outlined text-[18px] text-warning mt-0.5 shrink-0" aria-hidden="true">terminal</span>
+                      <div class="flex flex-col gap-0.5">
+                        <span class="font-label text-label-md text-on-surface">EVIDENCE</span>
+                        <span class="font-mono text-mono-sm text-on-surface-variant">Expected total ₹11,800, stated ₹13,800 (sandbox output)</span>
+                      </div>
+                    </div>
+                  </td>
+                </tr>
+
+                <!-- Row 3: Policy Review -->
+                <tr data-status="flagged" class="invoice-row hover:bg-surface-container-low/60 cursor-pointer transition-colors duration-state-change" data-target="ev-2052">
+                  <td class="px-4 py-3.5 font-mono text-mono-md text-on-surface whitespace-nowrap">
+                    <span class="inline-flex items-center gap-1.5">
+                      <span class="material-symbols-outlined text-[16px] text-on-surface-variant" aria-hidden="true">chevron_right</span>
+                      INV-2052
+                    </span>
+                  </td>
+                  <td class="px-4 py-3.5 font-body text-body-md text-on-surface">Narmada Office Supplies</td>
+                  <td class="px-4 py-3.5 text-right font-body text-body-md tabular-nums text-on-surface whitespace-nowrap">₹12,400</td>
+                  <td class="px-4 py-3.5 whitespace-nowrap">
+                    <span data-component-id="chip-policy" data-component-type="chip" data-component-variant="status" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-policy-container text-on-policy-container">
+                      <span class="material-symbols-outlined text-[14px]" aria-hidden="true">policy</span>
+                      <span data-design-text-token="label-md" class="font-label text-label-md">Policy review</span>
+                    </span>
+                  </td>
+                  <td class="px-4 py-3.5 font-body text-body-sm text-on-surface-variant">Over ₹10,000 limit</td>
+                  <td class="px-4 py-3.5 font-label text-label-md text-policy whitespace-nowrap">Manual sign-off</td>
+                </tr>
+                <tr id="ev-2052" hidden data-status="flagged" class="evidence-row bg-surface-container-low">
+                  <td colspan="6" class="px-5 py-3.5">
+                    <div class="flex items-start gap-2.5">
+                      <span class="material-symbols-outlined text-[18px] text-policy mt-0.5 shrink-0" aria-hidden="true">fact_check</span>
+                      <div class="flex flex-col gap-0.5">
+                        <span class="font-label text-label-md text-on-surface">EVIDENCE</span>
+                        <span class="font-mono text-mono-sm text-on-surface-variant">Amount ₹12,400 exceeds SME auto-release threshold (₹10,000) without PO#</span>
+                      </div>
+                    </div>
+                  </td>
+                </tr>
+
+                <!-- Row 4: Clean -->
+                <tr data-status="clean" class="invoice-row hover:bg-surface-container-low/60 cursor-pointer transition-colors duration-state-change" data-target="ev-2039">
+                  <td class="px-4 py-3.5 font-mono text-mono-md text-on-surface whitespace-nowrap">
+                    <span class="inline-flex items-center gap-1.5">
+                      <span class="material-symbols-outlined text-[16px] text-on-surface-variant" aria-hidden="true">chevron_right</span>
+                      INV-2039
+                    </span>
+                  </td>
+                  <td class="px-4 py-3.5 font-body text-body-md text-on-surface">BluePeak Telecom</td>
+                  <td class="px-4 py-3.5 text-right font-body text-body-md tabular-nums text-on-surface whitespace-nowrap">₹4,200</td>
+                  <td class="px-4 py-3.5 whitespace-nowrap">
+                    <span data-component-id="chip-clean" data-component-type="chip" data-component-variant="status" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-clean-container text-on-clean-container">
+                      <span class="material-symbols-outlined text-[14px]" aria-hidden="true">check_circle</span>
+                      <span data-design-text-token="label-md" class="font-label text-label-md">Clean</span>
+                    </span>
+                  </td>
+                  <td class="px-4 py-3.5 font-body text-body-sm text-on-surface-variant">All checks passed</td>
+                  <td class="px-4 py-3.5 font-label text-label-md text-clean whitespace-nowrap">Release payment</td>
+                </tr>
+                <tr id="ev-2039" hidden data-status="clean" class="evidence-row bg-surface-container-low">
+                  <td colspan="6" class="px-5 py-3.5">
+                    <div class="flex items-start gap-2.5">
+                      <span class="material-symbols-outlined text-[18px] text-clean mt-0.5 shrink-0" aria-hidden="true">verified</span>
+                      <div class="flex flex-col gap-0.5">
+                        <span class="font-label text-label-md text-on-surface">EVIDENCE</span>
+                        <span class="font-mono text-mono-sm text-on-surface-variant">GST 18% verified (₹3,559 + ₹641), 0 ledger collisions, contract rate matched</span>
+                      </div>
+                    </div>
+                  </td>
+                </tr>
+
+                <!-- Row 5: Clean -->
+                <tr data-status="clean" class="invoice-row hover:bg-surface-container-low/60 cursor-pointer transition-colors duration-state-change" data-target="ev-2040">
+                  <td class="px-4 py-3.5 font-mono text-mono-md text-on-surface whitespace-nowrap">
+                    <span class="inline-flex items-center gap-1.5">
+                      <span class="material-symbols-outlined text-[16px] text-on-surface-variant" aria-hidden="true">chevron_right</span>
+                      INV-2040
+                    </span>
+                  </td>
+                  <td class="px-4 py-3.5 font-body text-body-md text-on-surface">Vayu Courier Express</td>
+                  <td class="px-4 py-3.5 text-right font-body text-body-md tabular-nums text-on-surface whitespace-nowrap">₹3,150</td>
+                  <td class="px-4 py-3.5 whitespace-nowrap">
+                    <span data-component-id="chip-clean" data-component-type="chip" data-component-variant="status" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-clean-container text-on-clean-container">
+                      <span class="material-symbols-outlined text-[14px]" aria-hidden="true">check_circle</span>
+                      <span data-design-text-token="label-md" class="font-label text-label-md">Clean</span>
+                    </span>
+                  </td>
+                  <td class="px-4 py-3.5 font-body text-body-sm text-on-surface-variant">All checks passed</td>
+                  <td class="px-4 py-3.5 font-label text-label-md text-clean whitespace-nowrap">Release payment</td>
+                </tr>
+                <tr id="ev-2040" hidden data-status="clean" class="evidence-row bg-surface-container-low">
+                  <td colspan="6" class="px-5 py-3.5">
+                    <div class="flex items-start gap-2.5">
+                      <span class="material-symbols-outlined text-[18px] text-clean mt-0.5 shrink-0" aria-hidden="true">verified</span>
+                      <div class="flex flex-col gap-0.5">
+                        <span class="font-label text-label-md text-on-surface">EVIDENCE</span>
+                        <span class="font-mono text-mono-sm text-on-surface-variant">GST 18% verified, no duplicate in ledger, within monthly freight cap</span>
+                      </div>
+                    </div>
+                  </td>
+                </tr>
+
+                <!-- Light Loading Skeleton Row (representing background ledger sync) -->
+                <tr data-status="all" class="bg-surface-card">
+                  <td colspan="6" class="px-4 py-3">
+                    <div data-component-id="skeleton-text" data-component-type="skeleton" data-component-variant="text" aria-busy="true" aria-label="Syncing remaining clean invoices" class="flex items-center justify-between gap-4">
+                      <div aria-hidden="true" class="h-3.5 w-24 rounded-sm bg-surface-container animate-pulse"></div>
+                      <div aria-hidden="true" class="h-3.5 w-44 rounded-sm bg-surface-container-low animate-pulse"></div>
+                      <div aria-hidden="true" class="h-3.5 w-20 rounded-sm bg-surface-container animate-pulse"></div>
+                    </div>
+                  </td>
+                </tr>
+
+              </tbody>
+            </table>
+
+            <!-- Empty Filter State -->
+            <div id="empty-filter-state" hidden class="p-10 text-center flex flex-col items-center gap-2">
+              <span class="material-symbols-outlined text-[32px] text-on-surface-variant" aria-hidden="true">inbox</span>
+              <p class="font-title text-title-md text-on-surface">No unverified invoices remaining</p>
+              <p class="font-body text-body-sm text-on-surface-variant">All ledger queries have resolved or been isolated. Switch filter to inspect all 21 bills.</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- Right 4 Columns: Sticky Proposed Actions Panel -->
+        <aside class="lg:col-span-4 lg:sticky lg:top-24 bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_12px_32px_rgba(31,47,87,0.08)] flex flex-col gap-4">
+          <div class="flex items-center justify-between border-b border-outline-variant pb-3.5">
+            <h2 class="font-headline text-headline-sm text-on-surface">Proposed actions</h2>
+            <span class="font-label text-label-md text-on-surface-variant tabular-nums">4 grouped</span>
+          </div>
+
+          <div class="flex flex-col gap-3">
+            <!-- Action 1 -->
+            <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="rounded-md border border-outline-variant bg-surface-container-low/40 p-3.5 flex flex-col gap-2.5">
+              <header class="flex items-start justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="material-symbols-outlined text-[18px] text-clean" aria-hidden="true">payments</span>
+                  <h3 data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface">Release 18 payments (₹42,000)</h3>
+                </div>
+              </header>
+              <footer class="flex items-center gap-2">
+                <button type="button" data-action="release" data-state="approved" class="action-approve flex-1 inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded bg-clean-container text-on-clean-container font-label text-label-md cursor-pointer">
+                  <span class="material-symbols-outlined text-[15px]" aria-hidden="true">check</span>
+                  <span data-design-text-token="label-md">Approve</span>
+                </button>
+                <button type="button" data-action="release" class="action-reject flex-1 inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded bg-surface-card text-on-surface-variant border border-outline-variant hover:bg-surface-container-low font-label text-label-md cursor-pointer">
+                  <span class="material-symbols-outlined text-[15px]" aria-hidden="true">close</span>
+                  <span data-design-text-token="label-md">Reject</span>
+                </button>
+              </footer>
+            </article>
+
+            <!-- Action 2 -->
+            <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="rounded-md border border-outline-variant bg-surface-container-low/40 p-3.5 flex flex-col gap-2.5">
+              <header class="flex items-start justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="material-symbols-outlined text-[18px] text-error" aria-hidden="true">ac_unit</span>
+                  <h3 data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface">Freeze 1 duplicate</h3>
+                </div>
+                <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums">₹18,400</span>
+              </header>
+              <footer class="flex items-center gap-2">
+                <button type="button" data-action="freeze" data-state="approved" class="action-approve flex-1 inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded bg-clean-container text-on-clean-container font-label text-label-md cursor-pointer">
+                  <span class="material-symbols-outlined text-[15px]" aria-hidden="true">check</span>
+                  <span data-design-text-token="label-md">Approve</span>
+                </button>
+                <button type="button" data-action="freeze" class="action-reject flex-1 inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded bg-surface-card text-on-surface-variant border border-outline-variant hover:bg-surface-container-low font-label text-label-md cursor-pointer">
+                  <span class="material-symbols-outlined text-[15px]" aria-hidden="true">close</span>
+                  <span data-design-text-token="label-md">Reject</span>
+                </button>
+              </footer>
+            </article>
+
+            <!-- Action 3 -->
+            <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="rounded-md border border-outline-variant bg-surface-container-low/40 p-3.5 flex flex-col gap-2.5">
+              <header class="flex items-start justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="material-symbols-outlined text-[18px] text-warning" aria-hidden="true">mail</span>
+                  <h3 data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface">Send correction request to 1 vendor</h3>
+                </div>
+              </header>
+              <footer class="flex items-center gap-2">
+                <button type="button" data-action="correct" data-state="approved" class="action-approve flex-1 inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded bg-clean-container text-on-clean-container font-label text-label-md cursor-pointer">
+                  <span class="material-symbols-outlined text-[15px]" aria-hidden="true">check</span>
+                  <span data-design-text-token="label-md">Approve</span>
+                </button>
+                <button type="button" data-action="correct" class="action-reject flex-1 inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded bg-surface-card text-on-surface-variant border border-outline-variant hover:bg-surface-container-low font-label text-label-md cursor-pointer">
+                  <span class="material-symbols-outlined text-[15px]" aria-hidden="true">close</span>
+                  <span data-design-text-token="label-md">Reject</span>
+                </button>
+              </footer>
+            </article>
+
+            <!-- Action 4 -->
+            <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="rounded-md border border-outline-variant bg-surface-container-low/40 p-3.5 flex flex-col gap-2.5">
+              <header class="flex items-start justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="material-symbols-outlined text-[18px] text-repeat" aria-hidden="true">history</span>
+                  <h3 data-design-text-token="title-sm" class="font-title text-title-sm text-on-surface">Flag 1 vendor in memory</h3>
+                </div>
+              </header>
+              <footer class="flex items-center gap-2">
+                <button type="button" data-action="flag" data-state="approved" class="action-approve flex-1 inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded bg-clean-container text-on-clean-container font-label text-label-md cursor-pointer">
+                  <span class="material-symbols-outlined text-[15px]" aria-hidden="true">check</span>
+                  <span data-design-text-token="label-md">Approve</span>
+                </button>
+                <button type="button" data-action="flag" class="action-reject flex-1 inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded bg-surface-card text-on-surface-variant border border-outline-variant hover:bg-surface-container-low font-label text-label-md cursor-pointer">
+                  <span class="material-symbols-outlined text-[15px]" aria-hidden="true">close</span>
+                  <span data-design-text-token="label-md">Reject</span>
+                </button>
+              </footer>
+            </article>
+          </div>
+
+          <button id="open-confirm-modal" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="mt-2 w-full inline-flex items-center justify-center gap-2 px-5 py-3 rounded bg-crimson text-on-crimson hover:bg-crimson-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary transition-colors duration-state-change shadow-sm cursor-pointer">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">verified_user</span>
+            <span data-design-text-token="label-lg" class="font-label text-label-lg">Approve selected actions</span>
+          </button>
+        </aside>
+
+      </div>
+    </main>
+
+    <!-- Irreversible Confirmation Modal -->
+    <dialog id="confirm-dialog" role="alertdialog" data-component-id="modal-alert" data-component-type="modal" data-component-variant="alert" aria-labelledby="modal-alert-01-title" aria-describedby="modal-alert-01-body" class="bg-surface-card rounded-lg border border-outline-variant p-6 max-w-lg w-full shadow-[0_12px_32px_rgba(31,47,87,0.14)] backdrop:bg-primary/40 m-auto">
+      <header class="flex items-start justify-between gap-4 mb-4">
+        <div class="flex items-center gap-3">
+          <span class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-crimson-container text-on-crimson-container shrink-0">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">verified_user</span>
+          </span>
+          <h2 id="modal-alert-01-title" data-design-text-token="headline-sm" class="font-headline text-headline-sm text-on-surface">Confirm irreversible batch actions</h2>
+        </div>
+        <button id="close-confirm-modal" type="button" aria-label="Close dialog" class="inline-flex items-center justify-center w-8 h-8 rounded text-on-surface-variant hover:bg-surface-container-low cursor-pointer">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
+        </button>
+      </header>
+
+      <div id="modal-alert-01-body" class="mb-6 flex flex-col gap-3">
+        <p data-design-text-token="body-md" class="font-body text-body-md text-on-surface-variant">
+          This action is irreversible. Executing will immediately dispatch bank payout instructions and update your permanent vendor audit memory:
+        </p>
+        <ul class="bg-surface-container-low rounded-md p-4 flex flex-col gap-2.5 border border-outline-variant">
+          <li class="flex items-center gap-2.5 text-on-surface">
+            <span class="material-symbols-outlined text-[17px] text-clean shrink-0" aria-hidden="true">check_circle</span>
+            <span class="font-body text-body-sm tabular-nums">Release 18 verified payments totaling ₹42,000</span>
+          </li>
+          <li class="flex items-center gap-2.5 text-on-surface">
+            <span class="material-symbols-outlined text-[17px] text-error shrink-0" aria-hidden="true">ac_unit</span>
+            <span class="font-body text-body-sm tabular-nums">Freeze 1 duplicate invoice (INV-2041 · ₹18,400)</span>
+          </li>
+          <li class="flex items-center gap-2.5 text-on-surface">
+            <span class="material-symbols-outlined text-[17px] text-warning shrink-0" aria-hidden="true">mail</span>
+            <span class="font-body text-body-sm">Send GST correction request to Kaveri Cloud Services</span>
+          </li>
+          <li class="flex items-center gap-2.5 text-on-surface">
+            <span class="material-symbols-outlined text-[17px] text-repeat shrink-0" aria-hidden="true">history</span>
+            <span class="font-body text-body-sm">Flag Sharma Traders in vendor memory (risk raised to High)</span>
+          </li>
+        </ul>
+      </div>
+
+      <footer class="flex items-center justify-end gap-3">
+        <button id="cancel-confirm-modal" type="button" class="px-4 py-2 rounded bg-surface-card text-primary border border-outline-variant hover:bg-surface-container-low cursor-pointer">
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">Cancel</span>
+        </button>
+        <a href="../cfo-report/CfoReport.html" class="px-5 py-2 rounded bg-crimson text-on-crimson hover:bg-crimson-hover cursor-pointer inline-flex items-center gap-1.5">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">lock_open</span>
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">Confirm &amp; execute</span>
+        </a>
+      </footer>
+    </dialog>
+
+  </div>
+
+  <script>
+    (function () {
+      // Expandable table rows
+      document.querySelectorAll('.invoice-row').forEach(function (row) {
+        row.addEventListener('click', function () {
+          var targetId = row.getAttribute('data-target');
+          var evRow = document.getElementById(targetId);
+          if (!evRow) return;
+          var isHidden = evRow.hasAttribute('hidden');
+          if (isHidden) {
+            evRow.removeAttribute('hidden');
+          } else {
+            evRow.setAttribute('hidden', '');
+          }
+        });
+      });
+
+      // Filter chips
+      var filterChips = document.querySelectorAll('.filter-chip');
+      var emptyState = document.getElementById('empty-filter-state');
+      filterChips.forEach(function (chip) {
+        chip.addEventListener('click', function () {
+          filterChips.forEach(function (c) {
+            c.setAttribute('aria-pressed', 'false');
+            c.classList.remove('bg-primary', 'text-on-primary');
+            c.classList.add('bg-surface-card', 'text-on-surface', 'border', 'border-outline-variant');
+          });
+          chip.setAttribute('aria-pressed', 'true');
+          chip.classList.add('bg-primary', 'text-on-primary');
+          chip.classList.remove('bg-surface-card', 'text-on-surface', 'border', 'border-outline-variant');
+
+          var filter = chip.getAttribute('data-filter');
+          var visibleCount = 0;
+          document.querySelectorAll('#invoice-tbody tr.invoice-row').forEach(function (row) {
+            var status = row.getAttribute('data-status');
+            var ev = document.getElementById(row.getAttribute('data-target'));
+            if (filter === 'all' || status === filter) {
+              row.removeAttribute('hidden');
+              visibleCount++;
+            } else {
+              row.setAttribute('hidden', '');
+              if (ev) ev.setAttribute('hidden', '');
+            }
+          });
+          if (visibleCount === 0) {
+            emptyState.removeAttribute('hidden');
+          } else {
+            emptyState.setAttribute('hidden', '');
+          }
+        });
+      });
+
+      // Confirmation modal
+      var dialog = document.getElementById('confirm-dialog');
+      document.getElementById('open-confirm-modal').addEventListener('click', function () {
+        if (dialog && typeof dialog.showModal === 'function') {
+          dialog.showModal();
+        }
+      });
+      document.getElementById('close-confirm-modal').addEventListener('click', function () {
+        dialog.close();
+      });
+      document.getElementById('cancel-confirm-modal').addEventListener('click', function () {
+        dialog.close();
+      });
+    })();
+  </script>
+
+
+</body></html>
