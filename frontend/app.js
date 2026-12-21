@@ -6,6 +6,7 @@ const API_BASE = (typeof window !== 'undefined' && window.API_BASE_URL) || '';
 const state = {
   currentView: 'landing',
   backendAvailable: false,
+  backendError: null,
   // Vendor invoice state
   vendorInvoices: [],
   vendorBatchId: 'LL-2026-084',
@@ -52,6 +53,39 @@ function showToast(msg, icon = 'check_circle', iconClass = 'text-clean') {
 }
 
 // ============================================================================
+// BACKEND CONNECTION CHECK
+// ============================================================================
+
+async function checkBackend() {
+  const badge = document.getElementById('backend-status');
+  const statusText = document.getElementById('backend-status-text');
+  
+  try {
+    const resp = await fetch(`${API_BASE}/api/health`, {
+      method: 'GET',
+      headers: { 'Content-Type': 'application/json' },
+    });
+    if (resp.ok) {
+      const data = await resp.json();
+      state.backendAvailable = true;
+      badge.className = 'w-3 h-3 rounded-full bg-green-500';
+      badgeText.textContent = 'Backend Connected';
+      badgeText.className = 'text-green-600';
+      return true;
+    } else {
+      throw new Error('Backend returned ' + resp.status);
+    }
+  } catch (err) {
+    state.backendAvailable = false;
+    state.backendError = err.message;
+    badge.className = 'w-3 h-3 rounded-full bg-red-500';
+    badgeText.textContent = 'Backend Disconnected';
+    badgeText.className = 'text-red-600';
+    return false;
+  }
+}
+
+// ============================================================================
 // NAVIGATION
 // ============================================================================
 
@@ -62,7 +96,6 @@ function navigateTo(viewName) {
     sec.hidden = sec.getAttribute('data-view') !== viewName;
   });
 
-  // Update nav buttons
   document.querySelectorAll('#main-nav .nav-btn').forEach((btn) => {
     const isActive = btn.getAttribute('data-nav') === viewName;
     btn.className = isActive
@@ -70,27 +103,18 @@ function navigateTo(viewName) {
       : 'nav-btn px-3 py-1.5 rounded-full bg-surface-container-low text-on-surface-variant hover:bg-surface-container transition-all duration-200 cursor-pointer';
   });
 
-  // Update batch pill
-  const pill = document.getElementById('batch-id-pill');
-  if (viewName === 'production-audit' && state.productionBatchId) {
-    pill.innerHTML = `<span class="material-symbols-outlined text-[14px] text-on-surface-variant" aria-hidden="true">tag</span>Batch #${state.productionBatchId}`;
-  } else if (viewName === 'vendor-audit' && state.vendorBatchId) {
-    pill.innerHTML = `<span class="material-symbols-outlined text-[14px] text-on-surface-variant" aria-hidden="true">tag</span>Batch #${state.vendorBatchId}`;
-  } else {
-    pill.innerHTML = `<span class="material-symbols-outlined text-[14px] text-on-surface-variant" aria-hidden="true">tag</span>Batch #LL-2026-084`;
-  }
-
-  // Render view-specific content
   if (viewName === 'vendor-audit') renderVendorAuditView();
   if (viewName === 'production-audit') renderProductionAuditView();
+  if (viewName === 'production-approval') renderProductionApprovalView();
+  if (viewName === 'production-report') renderProductionReportView();
+  if (viewName === 'vendor-report') renderVendorReportView();
 }
 
 // ============================================================================
-// VENDOR INVOICE AUDIT (full flow: upload -> run audit -> approve -> report)
+// VENDOR INVOICE AUDIT (existing flow)
 // ============================================================================
 
 function renderVendorAuditView() {
-  const dropzone = document.getElementById('vendor-dropzone');
   const stagedPreview = document.getElementById('vendor-staged-preview');
   const stagedFilename = document.getElementById('vendor-staged-filename');
   const stagedSummary = document.getElementById('vendor-staged-summary');
@@ -749,17 +773,54 @@ function renderProductionReport() {
 }
 
 // ============================================================================
+// VENDOR REPORT
+// ============================================================================
+function renderVendorReportView() {
+  // Placeholder - vendor report view
+  const content = document.getElementById('vendor-report-content');
+  if (content) {
+    content.innerHTML = `
+      <div class="bg-surface-card rounded-lg border border-outline-variant p-6 shadow-sm">
+        <h2 class="font-headline text-headline-sm text-on-surface mb-4">Vendor Report</h2>
+        <p class="font-body text-body-sm text-on-surface-variant">Vendor report coming soon.</p>
+      </div>
+    `;
+  }
+}
+
+// ============================================================================
 // INIT
 // ============================================================================
 
 async function checkBackend() {
+  const badge = document.getElementById('backend-status');
+  const badgeText = document.getElementById('backend-status-text');
+  const banner = document.getElementById('backend-status-banner');
+  
   try {
-    const resp = await fetch(API_BASE + '/api/health');
+    const resp = await fetch(`${API_BASE}/api/health`, {
+      method: 'GET',
+      headers: { 'Content-Type': 'application/json' },
+    });
     if (resp.ok) {
+      const data = await resp.json();
       state.backendAvailable = true;
+      badge.className = 'w-3 h-3 rounded-full bg-green-500';
+      badgeText.textContent = 'Backend Connected';
+      badgeText.className = 'text-green-600';
+      banner.hidden = true;
+      return true;
+    } else {
+      throw new Error('Backend returned ' + resp.status);
     }
-  } catch {
+  } catch (err) {
     state.backendAvailable = false;
+    state.backendError = err.message;
+    badge.className = 'w-3 h-3 rounded-full bg-red-500';
+    badgeText.textContent = 'Backend Disconnected';
+    badgeText.className = 'text-red-600';
+    banner.hidden = false;
+    return false;
   }
 }
 
@@ -787,3 +848,8 @@ document.addEventListener('DOMContentLoaded', () => {
   // Start on landing
   navigateTo('landing');
 });
+
+// ============================================================================
+// Chat (simple stub - delegates to existing chat.js if loaded)
+// ============================================================================
+// chat.js handles its own wiring via DOMContentLoaded

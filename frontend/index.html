@@ -155,12 +155,34 @@ globalThis.tailwind.config = {
             <span class="material-symbols-outlined text-[14px] text-on-surface-variant" aria-hidden="true">tag</span>
             Batch #LL-2026-084
           </span>
+          <!-- Backend Status -->
+          <div class="flex items-center gap-2 px-3 py-1.5 rounded-full border border-outline-variant">
+            <span id="backend-status" class="w-2 h-2 rounded-full bg-red-500"></span>
+            <span id="backend-status-text" class="font-mono text-mono-sm text-on-surface-variant">Backend Disconnected</span>
+          </div>
         </div>
       </div>
     </header>
 
     <!-- Main Workspace -->
     <main class="flex-1 max-w-[1440px] w-full mx-auto px-5 lg:px-page-margin pt-8 pb-20">
+
+      <!-- Backend Connection Status Banner -->
+      <div id="backend-status-banner" class="hidden bg-error-container/50 border border-error/30 rounded-lg p-4 mb-6 flex items-start gap-3">
+        <span class="material-symbols-outlined text-[20px] text-error mt-0.5" aria-hidden="true">error</span>
+        <div>
+          <h3 class="font-title text-title-sm text-error">Backend Connection Failed</h3>
+          <p class="font-body text-body-sm text-on-surface-variant">LedgerLens cannot reach the backend API. Please check:</p>
+          <ul class="font-body text-body-sm text-on-surface-variant ml-4 mt-1 list-disc space-y-1">
+            <li>Is the backend server running?</li>
+            <li>Is VITE_API_BASE_URL set correctly in Vercel?</li>
+            <li>Does the backend allow CORS from your frontend domain?</li>
+          </ul>
+          <button onclick="checkBackend()" class="mt-3 px-3 py-1 rounded bg-primary text-on-primary text-xs font-label hover:bg-primary/80 transition-colors cursor-pointer">
+            <span class="material-symbols-outlined text-[14px]" aria-hidden="true">refresh</span> Retry Connection
+          </button>
+        </div>
+      </div>
 
       <!-- =================================================================== -->
       <!-- LANDING PAGE                                                        -->
@@ -609,7 +631,9 @@ globalThis.tailwind.config = {
 
   </div>
 
-  <!-- API Configuration — set VITE_API_BASE_URL in Vercel env vars, or edit frontend/app.js directly -->
+  <!-- API Configuration — Set VITE_API_BASE_URL in Vercel env vars, OR edit below -->
+  <!-- For Vercel frontend + Render/Render backend, set this to your backend URL: -->
+  <!-- window.API_BASE_URL = 'https://your-backend.onrender.com'; -->
   <script>
     window.API_BASE_URL = '';
   </script>

@@ -14,6 +14,7 @@ from google import genai
 from pydantic import ValidationError
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
+from starlette.middleware.cors import CORSMiddleware
 from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
@@ -758,6 +759,15 @@ routes = [
 ]
 
 app = Starlette(routes=routes)
+
+# Add CORS middleware for cross-origin requests (frontend on Vercel, backend on Render)
+app = CORSMiddleware(
+    app,
+    allow_origins=["*"],  # In production, specify your frontend domain
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["*"],
+    allow_credentials=True,
+)
 
 if __name__ == "__main__":
     import uvicorn
