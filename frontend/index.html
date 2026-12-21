@@ -789,6 +789,7 @@ globalThis.tailwind.config = {
               </div>
               <div class="flex items-end gap-2 pt-2">
                 <input id="prod-material-invoice" type="text" placeholder="Invoice ID (e.g. INV-100)" class="flex-1 px-3 py-2 rounded border border-outline-variant bg-surface text-on-surface focus:border-primary focus:outline-none">
+                <input id="prod-material-vendor" type="text" placeholder="Vendor" class="w-40 px-3 py-2 rounded border border-outline-variant bg-surface text-on-surface focus:border-primary focus:outline-none">
                 <input id="prod-material-amount" type="number" placeholder="Amount" class="w-32 px-3 py-2 rounded border border-outline-variant bg-surface text-on-surface focus:border-primary focus:outline-none">
                 <button id="add-material-btn" type="button" class="px-4 py-2 rounded bg-primary text-on-primary hover:bg-primary-container text-on-primary-container transition-colors cursor-pointer">Add</button>
               </div>
@@ -888,11 +889,32 @@ globalThis.tailwind.config = {
         <div class="bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col gap-4">
           <div class="flex items-center justify-between gap-2">
             <h2 class="font-headline text-headline-sm text-on-surface">Anomaly Flags</h2>
-            <span id="prod-audit-flag-count" class="font-label text-label-md text-on-surface-variant tabular-nums">0 flags</span>
+            <span class="font-mono text-mono-sm text-on-surface-variant" id="prod-audit-batch-id">Batch #—</span>
+            <span class="font-body text-body-sm text-on-surface-variant" id="prod-audit-product"></span>
+          </div>
+          <span id="prod-audit-flag-count" class="font-label text-label-md text-on-surface-variant tabular-nums">0 flags</span>
           </div>
           <ul id="prod-audit-flag-list" class="flex flex-col gap-2">
             <!-- Populated dynamically -->
           </ul>
+        </div>
+
+        <!-- Activity Log & Progress -->
+        <div class="bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col gap-4">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="font-headline text-headline-sm text-on-surface">Live Activity Log</h2>
+            <span class="font-mono text-mono-sm text-on-surface-variant" id="prod-audit-progress-pct">0%</span>
+          </div>
+          <div id="prod-audit-progress" class="w-full h-2.5 rounded-full bg-surface-container overflow-hidden" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100" aria-label="Audit progress">
+            <div id="prod-audit-progress-bar" class="h-full progress-shimmer rounded-full transition-all duration-300" style="width: 0%;"></div>
+          </div>
+          <ul id="prod-audit-activity-log" class="flex flex-col gap-3 max-h-[430px] overflow-y-auto pr-1">
+            <!-- Streamed dynamically -->
+          </ul>
+          <div id="prod-audit-skeleton" class="mt-1 rounded-md border border-outline-variant bg-surface-container-low/50 p-3.5 flex items-center gap-3">
+            <div aria-hidden="true" class="h-3.5 w-16 rounded-sm bg-surface-container animate-pulse shrink-0"></div>
+            <div aria-hidden="true" class="h-3.5 w-3/4 rounded-sm bg-surface-container animate-pulse"></div>
+          </div>
         </div>
 
         <div class="mt-6 flex justify-end">
@@ -921,7 +943,8 @@ globalThis.tailwind.config = {
         <div class="bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col gap-4">
           <div class="flex items-center justify-between gap-2">
             <h2 class="font-headline text-headline-sm text-on-surface">Proposed Production Actions</h2>
-            <span id="prod-approval-batch-id" class="font-mono text-mono-sm text-on-surface-variant">Batch: —</span>
+            <span class="font-mono text-mono-sm text-on-surface-variant" id="prod-approval-batch-id">Batch: —</span>
+            <span class="font-body text-body-sm text-on-surface-variant" id="prod-approval-product"></span>
           </div>
           <ul id="prod-approval-list" class="flex flex-col gap-2">
             <!-- Populated dynamically -->
@@ -955,6 +978,11 @@ globalThis.tailwind.config = {
           </button>
         </div>
 
+        <div class="flex items-center justify-between gap-2 mb-4">
+          <span class="font-mono text-mono-sm text-on-surface-variant" id="prod-report-batch-id">Batch #—</span>
+          <span class="font-body text-body-sm text-on-surface-variant" id="prod-report-product"></span>
+        </div>
+
         <section id="prod-report-metric-cards" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch" aria-label="Production P&L summary">
           <!-- Populated dynamically -->
         </section>
@@ -981,6 +1009,16 @@ globalThis.tailwind.config = {
               <!-- Populated dynamically -->
             </tbody>
           </table>
+        </section>
+
+        <!-- Cost Breakdown -->
+        <section class="bg-surface-card rounded-lg border border-outline-variant shadow-[0_2px_10px_rgba(31,47,87,0.05)] mt-6">
+          <div class="flex items-center justify-between gap-2 px-5 py-3.5 border-b border-outline-variant">
+            <h2 class="font-headline text-headline-sm text-on-surface">Cost Breakdown</h2>
+          </div>
+          <div id="prod-report-cost-breakdown" class="p-5">
+            <!-- Populated dynamically -->
+          </div>
         </section>
 
         <div class="mt-6 flex justify-end">

@@ -421,16 +421,13 @@ function navigateTo(viewName, opts = {}) {
     wireProductionAddButtons();
   }
   if (viewName === 'production-audit') {
-    fetchProductionAudit().then(renderProductionAuditView);
+    renderProductionAuditView();
   }
   if (viewName === 'production-approval') {
     renderProductionApprovalView(state.productionState.batchId);
   }
   if (viewName === 'production-report') {
-    fetchProductionReportData().then(data => {
-      state.productionReport = data;
-      renderProductionReportView();
-    });
+    renderProductionReportView();
   }
 
   // Let the read-only chat helper refresh its proposal list.
@@ -1946,29 +1943,6 @@ function computeLocalPnL(batch) {
     allocationRule: 'units produced',
     flags,
   };
-}
-
-// Format helpers
-function formatINRPnL(num) {
-  return '\u20B9' + Math.abs(Number(num || 0)).toLocaleString('en-IN');
-}
-
-function formatSignedINR(num) {
-  const n = Number(num || 0);
-  const sign = n < 0 ? '-' : '';
-  return sign + '\u20B9' + Math.abs(n).toLocaleString('en-IN');
-}
-
-function marginColor(margin) {
-  const m = Number(margin || 0);
-  return m < 0 ? 'text-error' : m > 15 ? 'text-clean' : 'text-warning';
-}
-
-function resultBadge(isLoss, netProfit) {
-  if (isLoss) {
-    return '<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-error-container text-on-error-container"><span class="material-symbols-outlined text-[14px]" aria-hidden="true">trending_down</span><span class="font-label text-label-md">Loss ' + formatSignedINR(netProfit) + '</span></span>';
-  }
-  return '<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-clean-container text-on-clean-container"><span class="material-symbols-outlined text-[14px]" aria-hidden="true">trending_up</span><span class="font-label text-label-md">Profit ' + formatSignedINR(netProfit) + '</span></span>';
 }
 
 // --- Production State ---
