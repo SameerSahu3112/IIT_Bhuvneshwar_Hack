@@ -15,6 +15,14 @@ from starlette.staticfiles import StaticFiles
 from audit_tools import DB_PATH, make_batch_id, release_payout, run_audit
 from chat_service import ChatRequest, answer_chat
 from chat_tools import list_proposals
+from production_tools import (
+    compute_pnl,
+    get_pnl_summary,
+    analyze_feedback,
+    rank_investment_options,
+    OVERTIME_MULTIPLIER,
+    OVERHEAD_ALLOCATION_RULE,
+)
 
 load_dotenv()
 mimetypes.add_type("application/zip", ".lottie")
@@ -210,6 +218,178 @@ async def api_cfo_brief(request):
     return JSONResponse({"brief": brief, "brief_source": brief_source})
 
 
+# ---------------------------------------------------------------------------
+# Production / P&L / reinvestment endpoints
+# ---------------------------------------------------------------------------
+
+async def api_production_audit(request):
+    """Audit labour, utility and overhead entries; return anomaly flags.
+
+    Read-only: Python computes anomalies, LLM only explains them.
+    Flags are suggestions only and must cite source rows.
+    """
+    ensure_db_initialized()
+    import production_tools as pt
+    from collections import defaultdict
+    from decimal import Decimal
+
+    def _dec_val(value):
+        if value is None:
+            return Decimal("0")
+        return Decimal(str(value))
+
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    cur = conn.cursor()
+
+    flags = []
+
+    # --- Labour anomalies ---
+    labour_rows = cur.execute(
+        """
+        SELECT le.entry_id, le.production_batch_id, le.team,
+               le.regular_hours, le.overtime_hours, le.rate,
+               pb.product
+        FROM labour_entries le
+        JOIN production_batches pb ON pb.batch_id = le.production_batch_id
+        """
+    ).fetchall()
+
+    for r in labour_rows:
+        reg = _dec_val(r["regular_hours"])
+        ot = _dec_val(r["overtime_hours"])
+        rate = _dec_val(r["rate"])
+        if ot > reg and reg > 0:
+            flags.append({
+                "source": "labour_entries",
+                "entry_id": r["entry_id"],
+                "batch_id": r["production_batch_id"],
+                "product": r["product"],
+                "team": r["team"],
+                "flag": "Overtime hours exceed regular hours",
+                "evidence": f"regular={reg}, overtime={ot}, rate={rate}",
+            })
+        if reg == 0 and ot > 0:
+            flags.append({
+                "source": "labour_entries",
+                "entry_id": r["entry_id"],
+                "batch_id": r["production_batch_id"],
+                "product": r["product"],
+                "team": r["team"],
+                "flag": "Overtime claimed with zero regular hours",
+                "evidence": f"regular={reg}, overtime={ot}",
+            })
+
+    # --- Utility anomalies ---
+    util_rows = cur.execute(
+        """
+        SELECT ub.bill_id, ub.production_batch_id, ub.utility_type,
+               ub.units, ub.rate, ub.fixed_charge, ub.period,
+               pb.product
+        FROM utility_bills ub
+        JOIN production_batches pb ON pb.batch_id = ub.production_batch_id
+        """
+    ).fetchall()
+
+    util_by_type = defaultdict(list)
+    for r in util_rows:
+        util_by_type[r["utility_type"]].append(_dec_val(r["units"]))
+    util_avg = {
+        utype: sum(vals) / len(vals) if vals else Decimal("0")
+        for utype, vals in util_by_type.items()
+    }
+
+    for r in util_rows:
+        units = _dec_val(r["units"])
+        utype = r["utility_type"]
+        avg = util_avg.get(utype, Decimal("0"))
+        if avg > 0 and units > avg * Decimal("1.5"):
+            flags.append({
+                "source": "utility_bills",
+                "bill_id": r["bill_id"],
+                "batch_id": r["production_batch_id"],
+                "product": r["product"],
+                "flag": f"High {utype} consumption vs norm",
+                "evidence": f"units={units}, avg_for_type={avg:.2f}, period={r['period']}",
+            })
+        if units == int(units) and units > 100:
+            flags.append({
+                "source": "utility_bills",
+                "bill_id": r["bill_id"],
+                "batch_id": r["production_batch_id"],
+                "product": r["product"],
+                "flag": f"Round-number {utype} units (possible estimate)",
+                "evidence": f"units={units}, period={r['period']}",
+            })
+
+    # --- Overhead anomalies ---
+    oh_rows = cur.execute(
+        """
+        SELECT oh.overhead_id, oh.production_batch_id, oh.category,
+               oh.amount, oh.shared, pb.product
+        FROM overheads oh
+        JOIN production_batches pb ON pb.batch_id = oh.production_batch_id
+        """
+    ).fetchall()
+
+    seen_amounts = defaultdict(list)
+    for r in oh_rows:
+        seen_amounts[_dec_val(r["amount"])].append(r)
+
+    for amount, rows in seen_amounts.items():
+        if len(rows) > 1:
+            for r in rows:
+                flags.append({
+                    "source": "overheads",
+                    "overhead_id": r["overhead_id"],
+                    "batch_id": r["production_batch_id"],
+                    "product": r["product"],
+                    "flag": "Duplicate overhead amount across entries",
+                    "evidence": f"category={r['category']}, amount={amount}",
+                })
+
+    conn.close()
+
+    flags.sort(key=lambda f: (f["source"], f["batch_id"],
+                              f.get("entry_id") or f.get("bill_id") or f.get("overhead_id") or ""))
+
+    return JSONResponse({
+        "flags": flags,
+        "count": len(flags),
+        "overtime_multiplier": str(pt.OVERTIME_MULTIPLIER),
+        "overhead_allocation_rule": pt.OVERHEAD_ALLOCATION_RULE,
+    })
+
+
+async def api_pnl_batch(request):
+    """Full cost breakdown and profit/loss for one batch."""
+    ensure_db_initialized()
+    batch_id = request.path_params.get("batch_id")
+    result = compute_pnl(batch_id)
+    return JSONResponse(result)
+
+
+async def api_pnl_summary(request):
+    """All batches; profit by product, customer and channel."""
+    ensure_db_initialized()
+    result = get_pnl_summary()
+    return JSONResponse(result)
+
+
+async def api_feedback_analyze(request):
+    """Theme counts and sentiment (counts computed in Python)."""
+    ensure_db_initialized()
+    result = analyze_feedback()
+    return JSONResponse(result)
+
+
+async def api_invest_options(request):
+    """Ranked reinvestment options (proposals only)."""
+    ensure_db_initialized()
+    result = rank_investment_options()
+    return JSONResponse(result)
+
+
 async def api_chat(request):
     try:
         payload = ChatRequest.model_validate(await request.json())
@@ -244,6 +424,13 @@ routes = [
     Route("/api/vendors", api_vendors, methods=["GET"]),
     Route("/api/vendors/clear", api_clear_vendor, methods=["POST"]),
     Route("/api/ledger", api_ledger, methods=["GET"]),
+    # Production / P&L / reinvestment endpoints
+    # Static routes must come before parameterized /api/pnl/{batch_id}
+    Route("/api/pnl/summary", api_pnl_summary, methods=["GET"]),
+    Route("/api/pnl/{batch_id}", api_pnl_batch, methods=["GET"]),
+    Route("/api/production/audit", api_production_audit, methods=["POST"]),
+    Route("/api/feedback/analyze", api_feedback_analyze, methods=["POST"]),
+    Route("/api/invest/options", api_invest_options, methods=["GET"]),
     Mount("/", app=StaticFiles(directory=str(FRONTEND_DIR), html=True), name="frontend"),
 ]
 

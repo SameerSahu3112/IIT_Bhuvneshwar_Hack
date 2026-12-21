@@ -148,6 +148,11 @@ globalThis.tailwind.config = {
             <span class="material-symbols-outlined text-[16px] stepper-icon" aria-hidden="true">summarize</span>
             <span class="font-label text-label-md">Report</span>
           </button>
+          <span class="material-symbols-outlined text-[16px] text-on-surface-variant" aria-hidden="true">chevron_right</span>
+          <button type="button" data-nav="pnl" class="stepper-pill inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container-low text-on-surface-variant hover:bg-surface-container transition-all duration-state-change cursor-pointer">
+            <span class="material-symbols-outlined text-[16px] stepper-icon" aria-hidden="true">show_chart</span>
+            <span class="font-label text-label-md">P&L</span>
+          </button>
         </nav>
 
         <!-- Right Controls: Live Flow Spotlight, Vendor Memory, Batch ID -->
@@ -609,6 +614,85 @@ globalThis.tailwind.config = {
             </table>
           </section>
         </div>
+      </section>
+
+      <!-- =================================================================== -->
+      <!-- VIEW 6: PROFIT & LOSS                                                 -->
+      <!-- =================================================================== -->
+      <section id="view-pnl" data-view="pnl" hidden class="view-enter flex flex-col gap-6">
+        <div class="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 class="font-headline text-display-lg-mobile lg:text-display-lg text-on-surface">Profit &amp; Loss</h1>
+            <p class="font-body text-body-md text-on-surface-variant">Cost breakdown, profit/loss per batch, and reinvestment options. All figures computed in Python — the LLM only explains.</p>
+          </div>
+          <button id="back-to-report-btn" type="button" class="inline-flex items-center gap-2 px-4 py-2 rounded bg-surface-card text-primary border border-outline-variant hover:bg-surface-container-low font-label text-label-lg transition-colors duration-state-change cursor-pointer">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_back</span>
+            Back to CFO Report
+          </button>
+        </div>
+
+        <!-- P&L Summary Metric Cards -->
+        <section id="pnl-metric-cards" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-stretch" aria-label="P&L summary">
+          <!-- Populated dynamically -->
+        </section>
+
+        <!-- Production Audit Flags -->
+        <section id="pnl-audit-flags" class="bg-surface-card rounded-lg border border-outline-variant p-5 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col gap-4">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="font-headline text-headline-sm text-on-surface">Production Audit Flags</h2>
+            <span id="pnl-flag-count" class="font-label text-label-md text-on-surface-variant tabular-nums">0 flags</span>
+          </div>
+          <ul id="pnl-flag-list" class="flex flex-col gap-2">
+            <!-- Populated dynamically -->
+          </ul>
+        </section>
+
+        <!-- Per-Batch P&L Table -->
+        <section class="bg-surface-card rounded-lg border border-outline-variant shadow-[0_2px_10px_rgba(31,47,87,0.05)] overflow-x-auto">
+          <div class="flex items-center justify-between gap-2 px-5 py-3.5 border-b border-outline-variant">
+            <h2 class="font-headline text-headline-sm text-on-surface">Batch P&L Detail</h2>
+            <span class="font-mono text-mono-sm text-on-surface-variant">Allocation rule: units produced · OT multiplier: 1.5×</span>
+          </div>
+          <table class="w-full text-left border-collapse">
+            <thead class="bg-surface-container-low border-b border-outline-variant">
+              <tr>
+                <th scope="col" class="px-5 py-3 font-label text-label-md text-on-surface-variant">Batch</th>
+                <th scope="col" class="px-5 py-3 font-label text-label-md text-on-surface-variant">Product</th>
+                <th scope="col" class="px-5 py-3 text-right font-label text-label-md text-on-surface-variant">Revenue</th>
+                <th scope="col" class="px-5 py-3 text-right font-label text-label-md text-on-surface-variant">Total Cost</th>
+                <th scope="col" class="px-5 py-3 text-right font-label text-label-md text-on-surface-variant">Net Profit</th>
+                <th scope="col" class="px-5 py-3 text-right font-label text-label-md text-on-surface-variant">Margin %</th>
+                <th scope="col" class="px-5 py-3 font-label text-label-md text-on-surface-variant">Result</th>
+              </tr>
+            </thead>
+            <tbody id="pnl-batch-tbody" class="divide-y divide-outline-variant">
+              <!-- Populated dynamically -->
+            </tbody>
+          </table>
+        </section>
+
+        <!-- Feedback Analysis -->
+        <section id="pnl-feedback" class="bg-surface-card rounded-lg border border-outline-variant p-5 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col gap-4">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="font-headline text-headline-sm text-on-surface">Customer Feedback Analysis</h2>
+            <span id="pnl-feedback-count" class="font-label text-label-md text-on-surface-variant tabular-nums">0 responses</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" id="pnl-theme-grid">
+            <!-- Populated dynamically -->
+          </div>
+          <p id="pnl-feedback-note" class="font-body text-body-sm text-on-surface-variant"></p>
+        </section>
+
+        <!-- Reinvestment Options -->
+        <section id="pnl-investment" class="bg-surface-card rounded-lg border border-outline-variant p-5 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col gap-4">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="font-headline text-headline-sm text-on-surface">Reinvestment Options</h2>
+            <span class="font-body text-body-sm text-on-policy-container policy-container" style="background:rgba(137,82,0,0.1);padding:2px 8px;border-radius:6px">Decision aid only. Not a guaranteed return.</span>
+          </div>
+          <div id="pnl-investment-list" class="flex flex-col gap-2.5">
+            <!-- Populated dynamically -->
+          </div>
+        </section>
       </section>
 
     </main>

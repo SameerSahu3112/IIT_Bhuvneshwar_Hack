@@ -7,7 +7,7 @@ const SEGMENTS = {
   report: { start: 250, end: 330, loop: false, label: 'report · frames 250–330' },
 };
 
-const WORKFLOW_ORDER = ['upload', 'audit', 'approval', 'report'];
+const WORKFLOW_ORDER = ['upload', 'audit', 'approval', 'report', 'pnl'];
 
 const DEMO_BATCH_21 = {
   batchId: 'LL-2026-084',
@@ -81,6 +81,10 @@ const state = {
   auditTrail: [],
   auditTimerHandle: null,
   auditTimeouts: [],
+  pnlData: null,
+  pnlFlags: [],
+  pnlFeedback: null,
+  pnlInvestment: null,
 };
 
 // Format INR cleanly
@@ -365,13 +369,13 @@ function navigateTo(viewName, opts = {}) {
 
     if (pillView === viewName) {
       pill.className = 'stepper-pill inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary text-on-primary transition-all duration-state-change cursor-pointer';
-      iconEl.textContent = { upload: 'upload_file', audit: 'manage_search', approval: 'pending_actions', report: 'summarize' }[pillView];
+      iconEl.textContent = { upload: 'upload_file', audit: 'manage_search', approval: 'pending_actions', report: 'summarize', pnl: 'show_chart' }[pillView];
     } else if (activeIdx > pillIdx && activeIdx !== -1) {
       pill.className = 'stepper-pill inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-clean-container text-on-clean-container transition-all duration-state-change cursor-pointer';
       iconEl.textContent = 'check_circle';
     } else {
       pill.className = 'stepper-pill inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container-low text-on-surface-variant hover:bg-surface-container transition-all duration-state-change cursor-pointer';
-      iconEl.textContent = { upload: 'upload_file', audit: 'manage_search', approval: 'pending_actions', report: 'summarize' }[pillView];
+      iconEl.textContent = { upload: 'upload_file', audit: 'manage_search', approval: 'pending_actions', report: 'summarize', pnl: 'show_chart' }[pillView];
     }
   });
 
@@ -395,6 +399,7 @@ function navigateTo(viewName, opts = {}) {
   if (viewName === 'approval') renderApprovalQueue();
   if (viewName === 'report') renderCfoReport();
   if (viewName === 'vendor-memory') renderVendorMemory();
+  if (viewName === 'pnl') renderPnLView();
 
   // Let the read-only chat helper refresh its proposal list.
   window.dispatchEvent(new CustomEvent('ledgerlens:view-change', { detail: { view: viewName } }));
@@ -1524,6 +1529,211 @@ async function renderVendorMemory() {
 }
 
 // ============================================================================
+// PROFIT & LOSS VIEW
+// ============================================================================
+
+function formatINRPnL(num) {
+  return '₹' + Math.abs(Number(num || 0)).toLocaleString('en-IN');
+}
+
+function formatSignedINR(num) {
+  const n = Number(num || 0);
+  const sign = n < 0 ? '-' : '';
+  return sign + '₹' + Math.abs(n).toLocaleString('en-IN');
+}
+
+function marginColor(margin) {
+  const m = Number(margin || 0);
+  return m < 0 ? 'text-error' : m > 15 ? 'text-clean' : 'text-warning';
+}
+
+function resultBadge(isLoss, netProfit) {
+  if (isLoss) {
+    return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-error-container text-on-error-container"><span class="material-symbols-outlined text-[14px]" aria-hidden="true">trending_down</span><span class="font-label text-label-md">Loss ${formatSignedINR(netProfit)}</span></span>`;
+  }
+  return `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-clean-container text-on-clean-container"><span class="material-symbols-outlined text-[14px]" aria-hidden="true">trending_up</span><span class="font-label text-label-md">Profit ${formatSignedINR(netProfit)}</span></span>`;
+}
+
+async function fetchPnLData() {
+  if (!state.backendAvailable) return;
+  try {
+    const [pnlResp, flagsResp, feedbackResp, investResp] = await Promise.all([
+      fetch('/api/pnl/summary'),
+      fetch('/api/production/audit', { method: 'POST' }),
+      fetch('/api/feedback/analyze', { method: 'POST' }),
+      fetch('/api/invest/options'),
+    ]);
+    const results = {};
+    if (pnlResp.ok) results.pnl = await pnlResp.json();
+    if (flagsResp.ok) results.flags = await flagsResp.json();
+    if (feedbackResp.ok) results.feedback = await feedbackResp.json();
+    if (investResp.ok) results.investment = await investResp.json();
+    return results;
+  } catch {
+    return {};
+  }
+}
+
+function renderPnLMetricCards(data) {
+  const pnl = data.pnl || { batches: [], count: 0 };
+  const batches = pnl.batches || [];
+  const totalRevenue = batches.reduce((s, b) => s + Number(b.revenue || 0), 0);
+  const totalCost = batches.reduce((s, b) => s + Number(b.total_cost || 0), 0);
+  const totalNet = batches.reduce((s, b) => s + Number(b.net_profit || 0), 0);
+  const lossCount = batches.filter(b => b.is_loss).length;
+  const profitCount = batches.filter(b => !b.is_loss).length;
+
+  document.getElementById('pnl-metric-cards').innerHTML = `
+    <article class="stagger-card stagger-1 h-full bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col justify-between gap-3">
+      <div class="flex items-center justify-between">
+        <span class="font-label text-label-md text-on-surface-variant">Total Revenue</span>
+        <span class="inline-flex items-center justify-center w-8 h-8 rounded-full bg-clean-container text-on-clean-container">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">attach_money</span>
+        </span>
+      </div>
+      <p class="font-headline text-display-lg-mobile text-on-surface tabular-nums">${formatINRPnL(totalRevenue)}</p>
+      <span class="font-body text-body-sm text-on-surface-variant">Across ${batches.length} batch(es)</span>
+    </article>
+    <article class="stagger-card stagger-2 h-full bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col justify-between gap-3">
+      <div class="flex items-center justify-between">
+        <span class="font-label text-label-md text-on-surface-variant">Total Cost</span>
+        <span class="inline-flex items-center justify-center w-8 h-8 rounded-full bg-warning-container text-on-warning-container">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">paid</span>
+        </span>
+      </div>
+      <p class="font-headline text-display-lg-mobile text-on-surface tabular-nums">${formatINRPnL(totalCost)}</p>
+      <span class="font-body text-body-sm text-on-surface-variant">Material + labour + utility + overheads</span>
+    </article>
+    <article class="stagger-card stagger-3 h-full bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col justify-between gap-3">
+      <div class="flex items-center justify-between">
+        <span class="font-label text-label-md text-on-surface-variant">Net Profit / Loss</span>
+        <span class="inline-flex items-center justify-center w-8 h-8 rounded-full ${totalNet < 0 ? 'bg-error-container text-on-error-container' : 'bg-clean-container text-on-clean-container'}">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">${totalNet < 0 ? 'trending_down' : 'trending_up'}</span>
+        </span>
+      </div>
+      <p class="font-headline text-display-lg-mobile ${totalNet < 0 ? 'text-error' : 'text-clean'} tabular-nums">${formatSignedINR(totalNet)}</p>
+      <span class="font-body text-body-sm text-on-surface-variant">${profitCount} profitable · ${lossCount} loss</span>
+    </article>
+    <article class="stagger-card stagger-4 h-full bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col justify-between gap-3">
+      <div class="flex items-center justify-between">
+        <span class="font-label text-label-md text-on-surface-variant">Overall Margin</span>
+        <span class="inline-flex items-center justify-center w-8 h-8 rounded-full bg-primary-container text-on-primary-container">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">show_chart</span>
+        </span>
+      </div>
+      <p class="font-headline text-display-lg-mobile ${marginColor(totalRevenue > 0 ? totalNet / totalRevenue * 100 : 0)} tabular-nums">${totalRevenue > 0 ? ((totalNet / totalRevenue) * 100).toFixed(2) : '0.00'}%</p>
+      <span class="font-body text-body-sm text-on-surface-variant">Net profit ÷ revenue × 100</span>
+    </article>
+  `;
+}
+
+function renderPnLFlags(data) {
+  const flags = data.flags || { flags: [], count: 0 };
+  const flagList = flags.flags || [];
+  document.getElementById('pnl-flag-count').textContent = `${flags.count} flag${flags.count !== 1 ? 's' : ''}`;
+  const list = document.getElementById('pnl-flag-list');
+  if (flagList.length === 0) {
+    list.innerHTML = `<li class="p-3 rounded-md bg-clean-container/40 border border-outline-variant font-body text-body-sm text-on-surface-variant">No production anomalies detected.</li>`;
+    return;
+  }
+  list.innerHTML = flagList.map(f => `
+    <li class="p-3 rounded-md border border-outline-variant bg-surface-container-low/40">
+      <div class="flex flex-col gap-1.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-mono text-mono-xs text-on-surface-variant">${f.source}</span>
+          <span class="font-label text-label-xs text-error bg-error-container/40 text-on-error-container px-2 py-0.5 rounded">${f.flag}</span>
+        </div>
+        <p class="font-body text-body-sm text-on-surface">${f.evidence}</p>
+      </div>
+    </li>
+  `).join('');
+}
+
+function renderPnLBatches(data) {
+  const pnl = data.pnl || { batches: [] };
+  const batches = pnl.batches || [];
+  const tbody = document.getElementById('pnl-batch-tbody');
+  tbody.innerHTML = batches.map(b => {
+    const isLoss = b.is_loss;
+    const marginPct = Number(b.margin_percent || 0);
+    return `
+      <tr class="hover:bg-surface-container-low/60 transition-colors">
+        <td class="px-5 py-3 font-mono text-mono-md text-on-surface whitespace-nowrap">${b.batch_id}</td>
+        <td class="px-5 py-3 font-body text-body-md text-on-surface">${b.product}</td>
+        <td class="px-5 py-3 text-right font-body text-body-md tabular-nums text-on-surface whitespace-nowrap">${formatINRPnL(b.revenue)}</td>
+        <td class="px-5 py-3 text-right font-body text-body-md tabular-nums text-on-surface whitespace-nowrap">${formatINRPnL(b.total_cost)}</td>
+        <td class="px-5 py-3 text-right font-body text-body-md tabular-nums ${isLoss ? 'text-error' : 'text-clean'} whitespace-nowrap">${formatSignedINR(b.net_profit)}</td>
+        <td class="px-5 py-3 text-right font-body text-body-md tabular-nums ${marginColor(b.margin_percent)} whitespace-nowrap">${marginPct.toFixed(2)}%</td>
+        <td class="px-5 py-3">${resultBadge(isLoss, b.net_profit)}</td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function renderPnLFeedback(data) {
+  const feedback = data.feedback || { total_feedback: 0, themes: [], average_rating: '0', dominant_theme: null };
+  document.getElementById('pnl-feedback-count').textContent = `${feedback.total_feedback} response${feedback.total_feedback !== 1 ? 's' : ''}`;
+  document.getElementById('pnl-feedback-note').textContent = `Average rating: ${feedback.average_rating} · Dominant theme: ${feedback.dominant_theme || '—'}`;
+
+  const grid = document.getElementById('pnl-theme-grid');
+  grid.innerHTML = feedback.themes.map(t => {
+    const share = Number(t.share_percent || 0);
+    return `
+      <article class="p-3 rounded-md border border-outline-variant bg-surface-container-low/40 flex flex-col gap-1">
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-title text-title-sm text-on-surface">${t.theme}</span>
+          <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums">${t.count}</span>
+        </div>
+        <div class="w-full bg-surface-container h-1.5 rounded overflow-hidden">
+          <div class="bg-primary h-full rounded" style="width: ${share}%"></div>
+        </div>
+        <span class="font-body text-body-xs text-on-surface-variant">${share.toFixed(0)}% of feedback</span>
+      </article>
+    `;
+  }).join('');
+}
+
+function renderPnLInvestment(data) {
+  const investment = data.investment || { options: [], count: 0, disclaimer: '' };
+  const options = investment.options || [];
+  const list = document.getElementById('pnl-investment-list');
+  if (options.length === 0) {
+    list.innerHTML = `<p class="font-body text-body-sm text-on-surface-variant">No investment proposals yet.</p>`;
+    return;
+  }
+  list.innerHTML = options.map(opt => `
+    <article class="p-3 rounded-md border border-outline-variant bg-surface-container-low/40 flex flex-col gap-2">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="font-title text-title-sm text-on-surface">${opt.option}</span>
+          <span class="font-label text-label-xs text-policy bg-policy-container/40 text-on-policy-container px-2 py-0.5 rounded">Rank ${opt.rank}</span>
+        </div>
+        <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums">${formatINRPnL(opt.estimated_cost)}</span>
+      </div>
+      <p class="font-body text-body-sm text-on-surface-variant">${opt.expected_impact}</p>
+      <div class="flex items-center gap-2">
+        <span class="font-body text-body-xs text-on-surface-variant">Theme: ${opt.matched_theme || '—'}</span>
+        <span class="font-body text-body-xs text-on-surface-variant">Share: ${opt.theme_share_percent}</span>
+      </div>
+    </article>
+  `).join('');
+}
+
+async function renderPnLView() {
+  const data = await fetchPnLData();
+  state.pnlData = data.pnl;
+  state.pnlFlags = data.flags;
+  state.pnlFeedback = data.feedback;
+  state.pnlInvestment = data.investment;
+
+  renderPnLMetricCards(data);
+  renderPnLFlags(data);
+  renderPnLBatches(data);
+  renderPnLFeedback(data);
+  renderPnLInvestment(data);
+}
+
+// ============================================================================
 // INIT & EVENT WIRING
 // ============================================================================
 async function checkBackend() {
@@ -1551,7 +1761,7 @@ function init() {
   document.querySelectorAll('[data-nav]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const target = btn.getAttribute('data-nav');
-      if ((target === 'audit' || target === 'approval' || target === 'report') && state.invoices.length === 0) {
+      if ((target === 'audit' || target === 'approval' || target === 'report' || target === 'pnl') && state.invoices.length === 0) {
         loadDemoBatch(false);
       }
       if (target === 'audit') {
@@ -1618,6 +1828,12 @@ function init() {
     if (state.invoices.length === 0) loadDemoBatch(false);
     navigateTo('approval');
   });
+
+  // P&L back button
+  const backToReportBtn = document.getElementById('back-to-report-btn');
+  if (backToReportBtn) {
+    backToReportBtn.addEventListener('click', () => navigateTo('report'));
+  }
 
   // Spotlight modal
   document.getElementById('open-spotlight-btn').addEventListener('click', openSpotlight);
