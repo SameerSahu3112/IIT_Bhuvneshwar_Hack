@@ -390,6 +390,150 @@ async def api_invest_options(request):
     return JSONResponse(result)
 
 
+async def api_production_upload(request):
+    """Create or update a production batch with cost entries.
+
+    Body can include batch fields plus arrays of material_lots, labour_entries,
+    utility_bills, overheads, sales, and customer_feedback.
+    """
+    ensure_db_initialized()
+    import production_tools as pt
+    from datetime import date
+
+    payload = await request.json()
+    batch_id = payload.get("batch_id")
+    product = payload.get("product", "Production Batch")
+    units_produced = int(payload.get("units_produced", 0) or 0)
+    units_defective = int(payload.get("units_defective", 0) or 0)
+    batch_date = payload.get("batch_date") or date.today().isoformat()
+    status = payload.get("status", "COSTED")
+
+    if not batch_id:
+        return JSONResponse({"error": "batch_id required"}, status_code=400)
+
+    pt.create_production_batch(
+        batch_id, product, units_produced, units_defective, batch_date, status
+    )
+
+    results = {"batch_id": batch_id, "created": {}}
+
+    # Material lots: link approved invoices
+    for lot in payload.get("material_lots", []):
+        try:
+            pt.link_material_lot(batch_id, lot["invoice_id"], lot["amount"])
+        except ValueError as exc:
+            results["created"]["material_lots"] = results["created"].get(
+                "material_lots", []
+            )
+            results["created"]["material_lots"].append(
+                {"invoice_id": lot["invoice_id"], "error": str(exc)}
+            )
+
+    # Labour entries
+    for lab in payload.get("labour_entries", []):
+        pt.add_labour_entry(
+            batch_id,
+            lab.get("team", "Team"),
+            lab.get("regular_hours", 0),
+            lab.get("overtime_hours", 0),
+            lab.get("rate", 0),
+        )
+
+    # Utility bills
+    for u in payload.get("utility_bills", []):
+        pt.add_utility_bill(
+            batch_id,
+            u.get("utility_type", "Electricity"),
+            u.get("units", 0),
+            u.get("rate", 0),
+            u.get("fixed_charge", 0),
+            u.get("period", batch_date[:7]),
+        )
+
+    # Overheads
+    for o in payload.get("overheads", []):
+        pt.add_overhead(batch_id, o.get("category", "Other"), o.get("amount", 0), o.get("shared", False))
+
+    # Sales
+    for s in payload.get("sales", []):
+        pt.add_sale(
+            batch_id,
+            s.get("customer", "Customer"),
+            s.get("units_sold", 0),
+            s.get("price", 0),
+            s.get("sale_date", batch_date),
+            s.get("channel", "B2B"),
+        )
+
+    # Customer feedback
+    for f in payload.get("customer_feedback", []):
+        pt.add_customer_feedback(
+            f.get("sale_id", "S-2026-001"),
+            f.get("rating", 5),
+            f.get("text", ""),
+            f.get("theme", "good service"),
+        )
+
+    return JSONResponse({
+        "batch_id": batch_id,
+        "product": product,
+        "units_produced": units_produced,
+        "units_defective": units_defective,
+        "status": status,
+        "message": f"Production batch {batch_id} staged.",
+    })
+
+
+async def api_production_approve(request):
+    """Human approval gate for production batch costs.
+
+    Mirrors /api/approve: only changes batch status after human review.
+    Only batches in COSTED status can be approved/rejected.
+    """
+    ensure_db_initialized()
+    import sqlite3
+
+    payload = await request.json()
+    batch_id = payload.get("batch_id")
+    approve_costs = bool(payload.get("approve_costs", True))
+
+    if not batch_id:
+        return JSONResponse({"error": "batch_id required"}, status_code=400)
+
+    conn = sqlite3.connect(DB_PATH)
+    cur = conn.cursor()
+
+    row = cur.execute(
+        "SELECT status FROM production_batches WHERE batch_id = ?", (batch_id,)
+    ).fetchone()
+
+    if not row:
+        conn.close()
+        return JSONResponse({"error": f"Batch {batch_id} not found"}, status_code=404)
+
+    current_status = row[0]
+    if current_status not in ("COSTED", "PENDING_APPROVAL"):
+        conn.close()
+        return JSONResponse({
+            "error": f"Batch {batch_id} is in '{current_status}' status, cannot approve.",
+        }, status_code=400)
+
+    new_status = "APPROVED" if approve_costs else "REJECTED"
+    cur.execute(
+        "UPDATE production_batches SET status = ? WHERE batch_id = ?",
+        (new_status, batch_id),
+    )
+    conn.commit()
+    conn.close()
+
+    return JSONResponse({
+        "batch_id": batch_id,
+        "previous_status": current_status,
+        "status": new_status,
+        "message": f"Production costs {'approved' if approve_costs else 'rejected'} for batch {batch_id}.",
+    })
+
+
 async def api_chat(request):
     try:
         payload = ChatRequest.model_validate(await request.json())
@@ -431,6 +575,9 @@ routes = [
     Route("/api/production/audit", api_production_audit, methods=["POST"]),
     Route("/api/feedback/analyze", api_feedback_analyze, methods=["POST"]),
     Route("/api/invest/options", api_invest_options, methods=["GET"]),
+    # Production lifecycle endpoints (upload -> audit -> approve -> report)
+    Route("/api/production/upload", api_production_upload, methods=["POST"]),
+    Route("/api/production/approve", api_production_approve, methods=["POST"]),
     Mount("/", app=StaticFiles(directory=str(FRONTEND_DIR), html=True), name="frontend"),
 ]
 

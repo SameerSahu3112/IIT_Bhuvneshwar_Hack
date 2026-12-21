@@ -7,6 +7,7 @@ Covers AGENTS-2.md section 9 requirements:
 - Only approved invoices can be linked as material cost
 - Prompt injection in feedback text / labour notes / bill remarks causes no write
 - Investment ranking is deterministic
+- Production lifecycle: upload -> audit -> approve -> report
 """
 
 import os
@@ -16,15 +17,27 @@ import sqlite3
 from decimal import Decimal
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-TEST_DB = str(Path(tempfile.mkdtemp(prefix="ledgerlens-prod-test-")) / "test.db")
-os.environ["LEDGERLENS_DB"] = TEST_DB
+# conftest.py sets LEDGERLENS_DB and imports audit_tools before this file loads.
+# Use audit_tools.DB_PATH so we share the same test database as conftest fixtures.
+import audit_tools  # noqa: E402
+TEST_DB = audit_tools.DB_PATH
 
 import setup_db  # noqa: E402
 import production_tools as pt  # noqa: E402
+
+
+def _fresh_db():
+    """Remove and re-seed the test database."""
+    if os.path.exists(TEST_DB):
+        os.remove(TEST_DB)
+    setup_db.init_db(TEST_DB)
+    return TEST_DB
 
 
 def _fresh_db():
@@ -184,3 +197,117 @@ def test_feedback_theme_counts():
     assert themes["good service"] == 2
     total_share = sum(float(t["share_percent"]) for t in fb["themes"])
     assert abs(total_share - 100.0) < 0.01
+
+
+# ---------------------------------------------------------------------------
+# Production lifecycle endpoint tests (via app.py TestClient)
+# ---------------------------------------------------------------------------
+
+def test_production_upload_approve_report_flow():
+    """Full production lifecycle: upload -> audit -> approve -> report."""
+    _fresh_db()
+    from starlette.testclient import TestClient
+    import app as app_module
+    client = TestClient(app_module.app)
+
+    # Upload a production batch
+    resp = client.post(
+        "/api/production/upload",
+        json={
+            "batch_id": "PB-LIFECYCLE-001",
+            "product": "Lifecycle Test Product",
+            "units_produced": 200,
+            "units_defective": 10,
+            "batch_date": "2026-12-15",
+            "material_lots": [{"invoice_id": "INV-100", "amount": 11800.0}],
+            "labour_entries": [{"team": "Team A", "regular_hours": 40, "overtime_hours": 10, "rate": 200}],
+            "utility_bills": [{"utility_type": "Electricity", "units": 100, "rate": 8, "fixed_charge": 200, "period": "Dec 2026"}],
+            "overheads": [{"category": "Rent", "amount": 3000, "shared": True}],
+            "sales": [{"customer": "Client X", "units_sold": 150, "price": 100, "sale_date": "2026-12-20", "channel": "B2B"}],
+        },
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["batch_id"] == "PB-LIFECYCLE-001"
+    assert data["status"] == "COSTED"
+
+    # Audit: should return flags (may be empty or have anomalies)
+    resp = client.post("/api/production/audit")
+    assert resp.status_code == 200
+    audit = resp.json()
+    assert "flags" in audit
+    assert "count" in audit
+
+    # Approve: batch is COSTED, should succeed
+    resp = client.post(
+        "/api/production/approve",
+        json={"batch_id": "PB-LIFECYCLE-001", "approve_costs": True},
+    )
+    assert resp.status_code == 200
+    approve_data = resp.json()
+    assert approve_data["status"] == "APPROVED"
+    assert approve_data["previous_status"] == "COSTED"
+
+    # Re-approve: batch is already APPROVED, should fail
+    resp = client.post(
+        "/api/production/approve",
+        json={"batch_id": "PB-LIFECYCLE-001", "approve_costs": True},
+    )
+    assert resp.status_code == 400
+
+    # Report: P&L for the approved batch
+    resp = client.get("/api/pnl/PB-LIFECYCLE-001")
+    assert resp.status_code == 200
+    pnl = resp.json()
+    assert pnl["found"] is True
+    assert pnl["status"] == "APPROVED"
+    assert pnl["product"] == "Lifecycle Test Product"
+    # material = 11800, labour = 40*200 + 10*200*1.5 = 11000
+    # utility = 100*8 + 200 = 1000, overhead = 3000
+    # total = 11800 + 11000 + 1000 + 3000 = 26800
+    assert pnl["total_cost"] == "26800.00"
+    # revenue = 150*100 = 15000
+    assert pnl["revenue"] == "15000.00"
+    # net = 15000 - 26800 = -11800 (loss)
+    assert pnl["net_profit"] == "-11800.00"
+    assert pnl["is_loss"] is True
+
+
+def test_production_upload_reject_batch():
+    """Rejecting a production batch keeps it from proceeding."""
+    _fresh_db()
+    from starlette.testclient import TestClient
+    import app as app_module
+    client = TestClient(app_module.app)
+
+    resp = client.post(
+        "/api/production/upload",
+        json={
+            "batch_id": "PB-REJECT-001",
+            "product": "Reject Test",
+            "units_produced": 50,
+            "units_defective": 5,
+            "batch_date": "2026-12-15",
+            "material_lots": [{"invoice_id": "INV-102", "amount": 4720.0}],
+            "labour_entries": [],
+            "utility_bills": [],
+            "overheads": [],
+            "sales": [],
+        },
+    )
+    assert resp.status_code == 200
+
+    # Reject
+    resp = client.post(
+        "/api/production/approve",
+        json={"batch_id": "PB-REJECT-001", "approve_costs": False},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["status"] == "REJECTED"
+
+    # P&L still accessible but status shows REJECTED
+    resp = client.get("/api/pnl/PB-REJECT-001")
+    assert resp.status_code == 200
+    pnl = resp.json()
+    assert pnl["status"] == "REJECTED"

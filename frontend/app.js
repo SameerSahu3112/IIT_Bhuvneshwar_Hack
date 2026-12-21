@@ -7,7 +7,7 @@ const SEGMENTS = {
   report: { start: 250, end: 330, loop: false, label: 'report · frames 250–330' },
 };
 
-const WORKFLOW_ORDER = ['upload', 'audit', 'approval', 'report', 'pnl'];
+const WORKFLOW_ORDER = ['upload', 'audit', 'approval', 'report', 'pnl', 'production-upload', 'production-audit', 'production-approval', 'production-report'];
 
 const DEMO_BATCH_21 = {
   batchId: 'LL-2026-084',
@@ -85,6 +85,22 @@ const state = {
   pnlFlags: [],
   pnlFeedback: null,
   pnlInvestment: null,
+  productionState: {
+    batchId: '',
+    product: '',
+    unitsProduced: 0,
+    unitsDefective: 0,
+    batchDate: '',
+    materialLots: [],
+    labourEntries: [],
+    utilityBills: [],
+    overheads: [],
+    sales: [],
+    feedback: [],
+  },
+  productionFlags: [],
+  productionApproval: null,
+  productionReport: null,
 };
 
 // Format INR cleanly
@@ -369,13 +385,13 @@ function navigateTo(viewName, opts = {}) {
 
     if (pillView === viewName) {
       pill.className = 'stepper-pill inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary text-on-primary transition-all duration-state-change cursor-pointer';
-      iconEl.textContent = { upload: 'upload_file', audit: 'manage_search', approval: 'pending_actions', report: 'summarize', pnl: 'show_chart' }[pillView];
+      iconEl.textContent = { upload: 'upload_file', audit: 'manage_search', approval: 'pending_actions', report: 'summarize', pnl: 'show_chart', 'production-upload': 'add_circle', 'production-audit': 'manage_search', 'production-approval': 'pending_actions', 'production-report': 'assessment' }[pillView];
     } else if (activeIdx > pillIdx && activeIdx !== -1) {
       pill.className = 'stepper-pill inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-clean-container text-on-clean-container transition-all duration-state-change cursor-pointer';
       iconEl.textContent = 'check_circle';
     } else {
       pill.className = 'stepper-pill inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container-low text-on-surface-variant hover:bg-surface-container transition-all duration-state-change cursor-pointer';
-      iconEl.textContent = { upload: 'upload_file', audit: 'manage_search', approval: 'pending_actions', report: 'summarize', pnl: 'show_chart' }[pillView];
+      iconEl.textContent = { upload: 'upload_file', audit: 'manage_search', approval: 'pending_actions', report: 'summarize', pnl: 'show_chart', 'production-upload': 'add_circle', 'production-audit': 'manage_search', 'production-approval': 'pending_actions', 'production-report': 'assessment' }[pillView];
     }
   });
 
@@ -400,6 +416,22 @@ function navigateTo(viewName, opts = {}) {
   if (viewName === 'report') renderCfoReport();
   if (viewName === 'vendor-memory') renderVendorMemory();
   if (viewName === 'pnl') renderPnLView();
+  if (viewName === 'production-upload') {
+    initProductionUploadForm();
+    wireProductionAddButtons();
+  }
+  if (viewName === 'production-audit') {
+    fetchProductionAudit().then(renderProductionAuditView);
+  }
+  if (viewName === 'production-approval') {
+    renderProductionApprovalView(state.productionState.batchId);
+  }
+  if (viewName === 'production-report') {
+    fetchProductionReportData().then(data => {
+      state.productionReport = data;
+      renderProductionReportView();
+    });
+  }
 
   // Let the read-only chat helper refresh its proposal list.
   window.dispatchEvent(new CustomEvent('ledgerlens:view-change', { detail: { view: viewName } }));
@@ -1734,6 +1766,475 @@ async function renderPnLView() {
 }
 
 // ============================================================================
+// PRODUCTION LIFECYCLE: Upload -> Audit -> Approve -> Report
+// ============================================================================
+
+// --- Production Upload ---
+
+function initProductionUploadForm() {
+  // Pre-seed form with demo data
+  document.getElementById('prod-batch-id').value = 'PB-2026-010';
+  document.getElementById('prod-product').value = 'Organic Cotton Tote';
+  document.getElementById('prod-units-produced').value = '800';
+  document.getElementById('prod-units-defective').value = '40';
+  document.getElementById('prod-batch-date').value = '2026-12-15';
+
+  // Load approved invoices from bank_ledger for material lot selection
+  refreshApprovedInvoices();
+
+  // Initialize empty lists
+  state.productionState.materialLots = [];
+  state.productionState.labourEntries = [];
+  state.productionState.utilityBills = [];
+  state.productionState.overheads = [];
+  state.productionState.sales = [];
+  state.productionState.feedback = [];
+
+  renderProductionLists();
+}
+
+async function refreshApprovedInvoices() {
+  if (!state.backendAvailable) return;
+  try {
+    const resp = await fetch('/api/ledger');
+    if (resp.ok) {
+      const data = await resp.json();
+      const container = document.getElementById('prod-material-list');
+      container.innerHTML = data.ledger.map(row => `
+        <label class="flex items-center gap-2 p-2 rounded border border-outline-variant bg-surface-container-low/40 cursor-pointer">
+          <input type="checkbox" value="${row.invoice_id}" class="material-checkbox text-primary focus:ring-primary">
+          <span class="font-mono text-mono-sm text-on-surface">${row.invoice_id}</span>
+          <span class="font-mono text-mono-sm text-on-surface-variant">· ${row.vendor_name}</span>
+          <span class="font-mono text-mono-sm text-on-surface-variant ml-auto">${formatINRPnL(row.amount_paid)}</span>
+          <span class="font-mono text-mono-sm text-on-surface-variant">${row.paid_date}</span>
+        </label>
+      `).join('');
+
+      container.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+        cb.addEventListener('change', (e) => {
+          const invId = e.target.value;
+          const row = data.ledger.find(r => r.invoice_id === invId);
+          if (e.target.checked) {
+            if (!state.productionState.materialLots.some(l => l.invoice_id === invId)) {
+              state.productionState.materialLots.push({ invoice_id: invId, amount: row.amount_paid });
+            }
+          } else {
+            state.productionState.materialLots = state.productionState.materialLots.filter(l => l.invoice_id !== invId);
+          }
+          renderProductionLists();
+        });
+      });
+    }
+  } catch {
+    // Ignore
+  }
+}
+
+function renderProductionLists() {
+  // Material lots
+  const matContainer = document.getElementById('prod-material-list');
+  // Re-render with checked state
+  if (state.backendAvailable) {
+    // Checkboxes handled by event listeners; just update amounts display
+  }
+
+  // Labour entries
+  const labContainer = document.getElementById('prod-labour-list');
+  labContainer.innerHTML = state.productionState.labourEntries.map((e, i) => `
+    <div class="flex items-center gap-2 p-2 rounded border border-outline-variant bg-surface-container-low/40">
+      <span class="font-mono text-mono-sm text-on-surface">${e.team}</span>
+      <span class="font-mono text-mono-sm text-on-surface-variant">${e.regularHrs} reg + ${e.otHrs} OT</span>
+      <span class="font-mono text-mono-sm text-on-surface-variant">@ ${formatINRPnL(e.rate)}</span>
+      <button type="button" data-remove="labour" data-idx="${i}" class="text-error hover:text-error-container p-1">×</button>
+    </div>
+  `).join('');
+
+  // Utility bills
+  const utilContainer = document.getElementById('prod-utility-list');
+  utilContainer.innerHTML = state.productionState.utilityBills.map((e, i) => `
+    <div class="flex items-center gap-2 p-2 rounded border border-outline-variant bg-surface-container-low/40">
+      <span class="font-mono text-mono-sm text-on-surface">${e.type}</span>
+      <span class="font-mono text-mono-sm text-on-surface-variant">${e.units} units @ ${formatINRPnL(e.rate)}</span>
+      <span class="font-mono text-mono-sm text-on-surface-variant">+ fixed ${formatINRPnL(e.fixed)}</span>
+      <button type="button" data-remove="utility" data-idx="${i}" class="text-error hover:text-error-container p-1">×</button>
+    </div>
+  `).join('');
+
+  // Overheads
+  const ohContainer = document.getElementById('prod-overhead-list');
+  ohContainer.innerHTML = state.productionState.overheads.map((e, i) => `
+    <div class="flex items-center gap-2 p-2 rounded border border-outline-variant bg-surface-container-low/40">
+      <span class="font-mono text-mono-sm text-on-surface">${e.category}</span>
+      <span class="font-mono text-mono-sm text-on-surface-variant">${formatINRPnL(e.amount)}</span>
+      <span class="font-mono text-mono-sm text-on-surface-variant">${e.shared ? 'shared' : 'not shared'}</span>
+      <button type="button" data-remove="overhead" data-idx="${i}" class="text-error hover:text-error-container p-1">×</button>
+    </div>
+  `).join('');
+
+  // Sales
+  const salesContainer = document.getElementById('prod-sales-list');
+  salesContainer.innerHTML = state.productionState.sales.map((e, i) => `
+    <div class="flex items-center gap-2 p-2 rounded border border-outline-variant bg-surface-container-low/40">
+      <span class="font-mono text-mono-sm text-on-surface">${e.customer}</span>
+      <span class="font-mono text-mono-sm text-on-surface-variant">${e.unitsSold} units @ ${formatINRPnL(e.price)}</span>
+      <span class="font-mono text-mono-sm text-on-surface-variant">${e.channel}</span>
+      <button type="button" data-remove="sale" data-idx="${i}" class="text-error hover:text-error-container p-1">×</button>
+    </div>
+  `).join('');
+
+  // Wire remove buttons
+  document.querySelectorAll('[data-remove="labour"]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const idx = parseInt(btn.getAttribute('data-idx'));
+      state.productionState.labourEntries.splice(idx, 1);
+      renderProductionLists();
+    });
+  });
+  document.querySelectorAll('[data-remove="utility"]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const idx = parseInt(btn.getAttribute('data-idx'));
+      state.productionState.utilityBills.splice(idx, 1);
+      renderProductionLists();
+    });
+  });
+  document.querySelectorAll('[data-remove="overhead"]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const idx = parseInt(btn.getAttribute('data-idx'));
+      state.productionState.overheads.splice(idx, 1);
+      renderProductionLists();
+    });
+  });
+  document.querySelectorAll('[data-remove="sale"]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const idx = parseInt(btn.getAttribute('data-idx'));
+      state.productionState.sales.splice(idx, 1);
+      renderProductionLists();
+    });
+  });
+}
+
+// Wire add buttons for production upload form
+function wireProductionAddButtons() {
+  document.getElementById('add-material-btn').addEventListener('click', () => {
+    const invInput = document.getElementById('prod-material-invoice');
+    const amtInput = document.getElementById('prod-material-amount');
+    const invId = invInput.value.trim();
+    const amount = parseFloat(amtInput.value);
+    if (!invId || isNaN(amount)) return;
+    if (state.productionState.materialLots.some(l => l.invoice_id === invId)) return;
+    state.productionState.materialLots.push({ invoice_id: invId, amount });
+    invInput.value = '';
+    amtInput.value = '';
+    renderProductionLists();
+  });
+
+  document.getElementById('add-labour-btn').addEventListener('click', () => {
+    const team = document.getElementById('prod-labour-team').value.trim();
+    const reg = parseFloat(document.getElementById('prod-labour-reg').value) || 0;
+    const ot = parseFloat(document.getElementById('prod-labour-ot').value) || 0;
+    const rate = parseFloat(document.getElementById('prod-labour-rate').value) || 0;
+    if (!team) return;
+    state.productionState.labourEntries.push({ team, regularHrs: reg, otHrs: ot, rate });
+    document.getElementById('prod-labour-team').value = '';
+    document.getElementById('prod-labour-reg').value = '';
+    document.getElementById('prod-labour-ot').value = '';
+    document.getElementById('prod-labour-rate').value = '';
+    renderProductionLists();
+  });
+
+  document.getElementById('add-util-btn').addEventListener('click', () => {
+    const type = document.getElementById('prod-util-type').value.trim();
+    const units = parseFloat(document.getElementById('prod-util-units').value) || 0;
+    const rate = parseFloat(document.getElementById('prod-util-rate').value) || 0;
+    const fixed = parseFloat(document.getElementById('prod-util-fixed').value) || 0;
+    if (!type) return;
+    state.productionState.utilityBills.push({ type, units, rate, fixed });
+    document.getElementById('prod-util-type').value = '';
+    document.getElementById('prod-util-units').value = '';
+    document.getElementById('prod-util-rate').value = '';
+    document.getElementById('prod-util-fixed').value = '';
+    renderProductionLists();
+  });
+
+  document.getElementById('add-oh-btn').addEventListener('click', () => {
+    const category = document.getElementById('prod-oh-category').value.trim();
+    const amount = parseFloat(document.getElementById('prod-oh-amount').value) || 0;
+    const shared = document.getElementById('prod-oh-shared').checked;
+    if (!category) return;
+    state.productionState.overheads.push({ category, amount, shared });
+    document.getElementById('prod-oh-category').value = '';
+    document.getElementById('prod-oh-amount').value = '';
+    document.getElementById('prod-oh-shared').checked = false;
+    renderProductionLists();
+  });
+
+  document.getElementById('add-sale-btn').addEventListener('click', () => {
+    const customer = document.getElementById('prod-sale-customer').value.trim();
+    const units = parseFloat(document.getElementById('prod-sale-units').value) || 0;
+    const price = parseFloat(document.getElementById('prod-sale-price').value) || 0;
+    if (!customer) return;
+    state.productionState.sales.push({ customer, unitsSold: units, price, channel: 'B2B' });
+    document.getElementById('prod-sale-customer').value = '';
+    document.getElementById('prod-sale-units').value = '';
+    document.getElementById('prod-sale-price').value = '';
+    renderProductionLists();
+  });
+}
+
+async function submitProductionUpload() {
+  if (!state.backendAvailable) {
+    showToast('Backend not available for production upload.', 'error', 'text-error');
+    return;
+  }
+
+  const batchId = document.getElementById('prod-batch-id').value.trim();
+  const product = document.getElementById('prod-product').value.trim();
+  const unitsProduced = parseInt(document.getElementById('prod-units-produced').value) || 0;
+  const unitsDefective = parseInt(document.getElementById('prod-units-defective').value) || 0;
+  const batchDate = document.getElementById('prod-batch-date').value;
+
+  const payload = {
+    batch_id: batchId,
+    product,
+    units_produced: unitsProduced,
+    units_defective: unitsDefective,
+    batch_date: batchDate,
+    material_lots: state.productionState.materialLots,
+    labour_entries: state.productionState.labourEntries.map(e => ({
+      team: e.team,
+      regular_hours: e.regularHrs,
+      overtime_hours: e.otHrs,
+      rate: e.rate,
+    })),
+    utility_bills: state.productionState.utilityBills,
+    overheads: state.productionState.overheads,
+    sales: state.productionState.sales,
+    customer_feedback: [], // Added via separate step if needed
+  };
+
+  try {
+    const resp = await fetch('/api/production/upload', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!resp.ok) throw new Error('Upload failed');
+    const data = await resp.json();
+    state.productionState.batchId = data.batch_id;
+    state.productionState.product = data.product;
+    state.productionState.unitsProduced = data.units_produced;
+    state.productionState.unitsDefective = data.units_defective;
+    showToast(`Production batch ${data.batch_id} staged.`);
+    navigateTo('production-audit');
+  } catch {
+    showToast('Failed to stage production batch.', 'error', 'text-error');
+  }
+}
+
+// --- Production Audit ---
+
+async function fetchProductionAudit() {
+  if (!state.backendAvailable) return { flags: [], count: 0 };
+  try {
+    const resp = await fetch('/api/production/audit', { method: 'POST' });
+    if (resp.ok) return await resp.json();
+  } catch {
+    // Ignore
+  }
+  return { flags: [], count: 0 };
+}
+
+function renderProductionAuditView(data) {
+  const flags = data.flags || [];
+  document.getElementById('prod-audit-flag-count').textContent = `${flags.count} flag${flags.count !== 1 ? 's' : ''}`;
+  const list = document.getElementById('prod-audit-flag-list');
+  if (flags.length === 0) {
+    list.innerHTML = `<li class="p-3 rounded-md bg-clean-container/40 border border-outline-variant font-body text-body-sm text-on-surface-variant">No production anomalies detected.</li>`;
+    return;
+  }
+  list.innerHTML = flags.map(f => `
+    <li class="p-3 rounded-md border border-outline-variant bg-surface-container-low/40">
+      <div class="flex flex-col gap-1.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-mono text-mono-xs text-on-surface-variant">${f.source}</span>
+          <span class="font-label text-label-xs text-error bg-error-container/40 text-on-error-container px-2 py-0.5 rounded">${f.flag}</span>
+        </div>
+        <p class="font-body text-body-sm text-on-surface">${f.evidence}</p>
+      </div>
+    </li>
+  `).join('');
+}
+
+// --- Production Approval ---
+
+async function fetchProductionReportData() {
+  if (!state.backendAvailable) return { batches: [], count: 0 };
+  try {
+    const resp = await fetch('/api/pnl/summary');
+    if (resp.ok) return await resp.json();
+  } catch {
+    // Ignore
+  }
+  return { batches: [], count: 0 };
+}
+
+function renderProductionApprovalView(batchId) {
+  document.getElementById('prod-approval-batch-id').textContent = `Batch: ${batchId}`;
+  const list = document.getElementById('prod-approval-list');
+  const pnl = state.productionReport || { batches: [] };
+  const batch = pnl.batches.find(b => b.batch_id === batchId);
+
+  // Summary cards
+  const container = document.getElementById('prod-approval-summary-cards');
+  if (batch) {
+    container.innerHTML = `
+      <article class="stagger-card stagger-1 h-full bg-surface-card rounded-lg border border-outline-variant p-5 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex items-start justify-between gap-3">
+        <div class="flex flex-col gap-1">
+          <span class="font-label text-label-md text-on-surface-variant">Material Cost</span>
+          <p class="font-title text-title-lg text-on-surface tabular-nums">${formatINRPnL(batch.material_cost || 0)}</p>
+        </div>
+        <span class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container-low text-on-surface-variant shrink-0">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">attach_money</span>
+        </span>
+      </article>
+      <article class="stagger-card stagger-2 h-full bg-surface-card rounded-lg border border-outline-variant p-5 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex items-start justify-between gap-3">
+        <div class="flex flex-col gap-1">
+          <span class="font-label text-label-md text-on-surface-variant">Labour Cost</span>
+          <p class="font-title text-title-lg text-on-surface tabular-nums">${formatINRPnL(batch.labour_cost || 0)}</p>
+        </div>
+        <span class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container-low text-on-surface-variant shrink-0">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">people</span>
+        </span>
+      </article>
+      <article class="stagger-card stagger-3 h-full bg-surface-card rounded-lg border border-outline-variant p-5 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex items-start justify-between gap-3">
+        <div class="flex flex-col gap-1">
+          <span class="font-label text-label-md text-on-surface-variant">Utility + Overheads</span>
+          <p class="font-title text-title-lg text-on-surface tabular-nums">${formatINRPnL((Number(batch.utility_cost || 0) + Number(batch.overhead_cost || 0)))}</p>
+        </div>
+        <span class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container-low text-on-surface-variant shrink-0">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">lightning_bolt</span>
+        </span>
+      </article>
+      <article class="stagger-card stagger-4 h-full bg-surface-card rounded-lg border border-outline-variant p-5 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex items-start justify-between gap-3">
+        <div class="flex flex-col gap-1">
+          <span class="font-label text-label-md text-on-surface-variant">Net Profit / Loss</span>
+          <p class="font-title text-title-lg ${batch.is_loss ? 'text-error' : 'text-clean'} tabular-nums">${formatSignedINR(batch.net_profit)}</p>
+        </div>
+        <span class="inline-flex items-center justify-center w-9 h-9 rounded-full ${batch.is_loss ? 'bg-error-container text-on-error-container' : 'bg-clean-container text-on-clean-container'} shrink-0">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">${batch.is_loss ? 'trending_down' : 'trending_up'}</span>
+        </span>
+      </article>
+    `;
+  }
+
+  list.innerHTML = `
+    <li class="p-3 rounded-md border border-outline-variant bg-surface-container-low/40">
+      <div class="flex items-center justify-between gap-2">
+        <span class="font-body text-body-sm text-on-surface">Approve production costs for batch <span class="font-mono text-mono-sm">${batchId}</span>?</span>
+        <span class="font-mono text-mono-sm text-on-surface-variant">Status: COSTED → APPROVED</span>
+      </div>
+      <p class="font-body text-body-sm text-on-surface-variant mt-1">Only approved batches proceed to the P&amp;L report.</p>
+    </li>
+  `;
+}
+
+async function submitProductionApproval(approve) {
+  if (!state.backendAvailable) {
+    showToast('Backend not available.', 'error', 'text-error');
+    return;
+  }
+  try {
+    const resp = await fetch('/api/production/approve', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ batch_id: state.productionState.batchId, approve_costs: approve }),
+    });
+    if (!resp.ok) throw new Error('Approval failed');
+    const data = await resp.json();
+    showToast(data.message);
+    if (approve) {
+      navigateTo('production-report');
+    } else {
+      navigateTo('production-upload');
+    }
+  } catch {
+    showToast('Failed to process approval.', 'error', 'text-error');
+  }
+}
+
+// --- Production Report ---
+
+function renderProductionReportView() {
+  const pnl = state.productionReport || { batches: [], count: 0 };
+  const batches = pnl.batches || [];
+
+  // Metric cards
+  const totalRevenue = batches.reduce((s, b) => s + Number(b.revenue || 0), 0);
+  const totalCost = batches.reduce((s, b) => s + Number(b.total_cost || 0), 0);
+  const totalNet = batches.reduce((s, b) => s + Number(b.net_profit || 0), 0);
+  const lossCount = batches.filter(b => b.is_loss).length;
+  const profitCount = batches.filter(b => !b.is_loss).length;
+
+  document.getElementById('prod-report-metric-cards').innerHTML = `
+    <article class="stagger-card stagger-1 h-full bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col justify-between gap-3">
+      <div class="flex items-center justify-between">
+        <span class="font-label text-label-md text-on-surface-variant">Total Revenue</span>
+        <span class="inline-flex items-center justify-center w-8 h-8 rounded-full bg-clean-container text-on-clean-container">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">attach_money</span>
+        </span>
+      </div>
+      <p class="font-headline text-display-lg-mobile text-on-surface tabular-nums">${formatINRPnL(totalRevenue)}</p>
+      <span class="font-body text-body-sm text-on-surface-variant">Across ${batches.length} batch(es)</span>
+    </article>
+    <article class="stagger-card stagger-2 h-full bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col justify-between gap-3">
+      <div class="flex items-center justify-between">
+        <span class="font-label text-label-md text-on-surface-variant">Total Cost</span>
+        <span class="inline-flex items-center justify-center w-8 h-8 rounded-full bg-warning-container text-on-warning-container">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">paid</span>
+        </span>
+      </div>
+      <p class="font-headline text-display-lg-mobile text-on-surface tabular-nums">${formatINRPnL(totalCost)}</p>
+      <span class="font-body text-body-sm text-on-surface-variant">Material + labour + utility + overheads</span>
+    </article>
+    <article class="stagger-card stagger-3 h-full bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col justify-between gap-3">
+      <div class="flex items-center justify-between">
+        <span class="font-label text-label-md text-on-surface-variant">Net Profit / Loss</span>
+        <span class="inline-flex items-center justify-center w-8 h-8 rounded-full ${totalNet < 0 ? 'bg-error-container text-on-error-container' : 'bg-clean-container text-on-clean-container'}">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">${totalNet < 0 ? 'trending_down' : 'trending_up'}</span>
+        </span>
+      </div>
+      <p class="font-headline text-display-lg-mobile ${totalNet < 0 ? 'text-error' : 'text-clean'} tabular-nums">${formatSignedINR(totalNet)}</p>
+      <span class="font-body text-body-sm text-on-surface-variant">${profitCount} profitable · ${lossCount} loss</span>
+    </article>
+    <article class="stagger-card stagger-4 h-full bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col justify-between gap-3">
+      <div class="flex items-center justify-between">
+        <span class="font-label text-label-md text-on-surface-variant">Overall Margin</span>
+        <span class="inline-flex items-center justify-center w-8 h-8 rounded-full bg-primary-container text-on-primary-container">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">show_chart</span>
+        </span>
+      </div>
+      <p class="font-headline text-display-lg-mobile ${marginColor(totalRevenue > 0 ? totalNet / totalRevenue * 100 : 0)} tabular-nums">${totalRevenue > 0 ? ((totalNet / totalRevenue) * 100).toFixed(2) : '0.00'}%</p>
+      <span class="font-body text-body-sm text-on-surface-variant">Net profit ÷ revenue × 100</span>
+    </article>
+  `;
+
+  // Batch table
+  const tbody = document.getElementById('prod-report-batch-tbody');
+  tbody.innerHTML = batches.map(b => `
+    <tr class="hover:bg-surface-container-low/60 transition-colors">
+      <td class="px-5 py-3 font-mono text-mono-md text-on-surface whitespace-nowrap">${b.batch_id}</td>
+      <td class="px-5 py-3 font-body text-body-md text-on-surface">${b.product}</td>
+      <td class="px-5 py-3 text-right font-body text-body-md tabular-nums text-on-surface whitespace-nowrap">${formatINRPnL(b.revenue)}</td>
+      <td class="px-5 py-3 text-right font-body text-body-md tabular-nums text-on-surface whitespace-nowrap">${formatINRPnL(b.total_cost)}</td>
+      <td class="px-5 py-3 text-right font-body text-body-md ${b.is_loss ? 'text-error' : 'text-clean'} tabular-nums whitespace-nowrap">${formatSignedINR(b.net_profit)}</td>
+      <td class="px-5 py-3 text-right font-body text-body-md ${marginColor(b.margin_percent)} tabular-nums whitespace-nowrap">${Number(b.margin_percent || 0).toFixed(2)}%</td>
+      <td class="px-5 py-3 font-mono text-mono-sm text-on-surface-variant">${b.status || 'APPROVED'}</td>
+      <td class="px-5 py-3">${resultBadge(b.is_loss, b.net_profit)}</td>
+    </tr>
+  `).join('');
+}
+
+// ============================================================================
 // INIT & EVENT WIRING
 // ============================================================================
 async function checkBackend() {
@@ -1761,7 +2262,7 @@ function init() {
   document.querySelectorAll('[data-nav]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const target = btn.getAttribute('data-nav');
-      if ((target === 'audit' || target === 'approval' || target === 'report' || target === 'pnl') && state.invoices.length === 0) {
+      if ((target === 'audit' || target === 'approval' || target === 'report' || target === 'pnl' || target === 'production-upload' || target === 'production-audit' || target === 'production-approval' || target === 'production-report') && state.invoices.length === 0) {
         loadDemoBatch(false);
       }
       if (target === 'audit') {
@@ -1834,6 +2335,28 @@ function init() {
   if (backToReportBtn) {
     backToReportBtn.addEventListener('click', () => navigateTo('report'));
   }
+
+  // Production lifecycle buttons
+  const backToPnlBtn = document.getElementById('back-to-pnl-btn');
+  if (backToPnlBtn) {
+    backToPnlBtn.addEventListener('click', () => navigateTo('pnl'));
+  }
+
+  const backToUploadBtn = document.getElementById('back-to-upload-btn');
+  if (backToUploadBtn) {
+    backToUploadBtn.addEventListener('click', () => navigateTo('production-upload'));
+  }
+
+  const backToReportBtn2 = document.getElementById('back-to-report-btn2');
+  if (backToReportBtn2) {
+    backToReportBtn2.addEventListener('click', () => navigateTo('report'));
+  }
+
+  document.getElementById('run-production-upload-btn')?.addEventListener('click', submitProductionUpload);
+  document.getElementById('run-production-approve-btn')?.addEventListener('click', () => navigateTo('production-approval'));
+  document.getElementById('prod-approve-reject-btn')?.addEventListener('click', () => submitProductionApproval(false));
+  document.getElementById('prod-approve-accept-btn')?.addEventListener('click', () => submitProductionApproval(true));
+  document.getElementById('prod-report-next-batch-btn')?.addEventListener('click', () => navigateTo('upload'));
 
   // Spotlight modal
   document.getElementById('open-spotlight-btn').addEventListener('click', openSpotlight);
