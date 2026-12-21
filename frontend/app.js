@@ -1,6 +1,4 @@
-// LedgerLens Animated Frontend — Landing + Vendor Audit + Production AI Audit
-
-const WORKFLOW_ORDER = ['landing', 'vendor-audit', 'production-audit'];
+// LedgerLens Animated Frontend — Landing + Vendor Invoice Audit + Production AI Audit
 
 const state = {
   currentView: 'landing',
@@ -11,11 +9,11 @@ const state = {
   vendorResults: null,
   // Production AI state
   productionDocuments: [],
-  productionBatchId: '',
-  productionProduct: '',
-  productionUnitsProduced: 0,
-  productionUnitsDefective: 0,
-  productionBatchDate: '',
+  productionBatchId: 'PB-AI-DEMO',
+  productionProduct: 'Eco Notebooks',
+  productionUnitsProduced: 1000,
+  productionUnitsDefective: 50,
+  productionBatchDate: '2026-12-10',
   aiCategorized: [],
   aiBatchDetails: {},
   aiPnL: null,
@@ -69,7 +67,7 @@ function navigateTo(viewName) {
       : 'nav-btn px-3 py-1.5 rounded-full bg-surface-container-low text-on-surface-variant hover:bg-surface-container transition-all duration-200 cursor-pointer';
   });
 
-  // Update batch pill for production views
+  // Update batch pill
   const pill = document.getElementById('batch-id-pill');
   if (viewName === 'production-audit' && state.productionBatchId) {
     pill.innerHTML = `<span class="material-symbols-outlined text-[14px] text-on-surface-variant" aria-hidden="true">tag</span>Batch #${state.productionBatchId}`;
@@ -85,7 +83,7 @@ function navigateTo(viewName) {
 }
 
 // ============================================================================
-// VENDOR INVOICE AUDIT (existing flow, simplified)
+// VENDOR INVOICE AUDIT (full flow: upload -> run audit -> approve -> report)
 // ============================================================================
 
 function renderVendorAuditView() {
@@ -96,8 +94,10 @@ function renderVendorAuditView() {
   const resultsSection = document.getElementById('vendor-results-section');
   const resultsContent = document.getElementById('vendor-results-content');
 
-  // Demo batch
-  loadVendorDemoBatch();
+  // Load demo batch on first view
+  if (state.vendorInvoices.length === 0) {
+    loadVendorDemoBatch();
+  }
 
   document.getElementById('load-demo-vendor-btn')?.addEventListener('click', () => {
     loadVendorDemoBatch();
@@ -152,8 +152,6 @@ function loadVendorDemoBatch() {
   document.getElementById('vendor-staged-filename').textContent = 'demo_invoices_dec2026.csv';
   document.getElementById('vendor-staged-summary').textContent = `${state.vendorInvoices.length} invoices · Total ${formatINR(total)} · ${vendors} unique vendors`;
   document.getElementById('vendor-staged-preview').hidden = false;
-
-  resultsSection.hidden = true;
 }
 
 async function handleVendorCsvFile(file) {
@@ -331,7 +329,7 @@ function renderVendorAuditResults() {
 }
 
 // ============================================================================
-// PRODUCTION AI AUDIT (new AI-powered flow)
+// PRODUCTION AI AUDIT (AI-powered flow)
 // ============================================================================
 
 function renderProductionAuditView() {
@@ -372,7 +370,7 @@ function renderProductionAuditView() {
   document.getElementById('ai-approve-btn')?.addEventListener('click', () => submitProductionApproval(true));
   document.getElementById('ai-reject-btn')?.addEventListener('click', () => submitProductionApproval(false));
 
-  // Initial state: load demo
+  // Initial state: load demo + auto-run AI
   loadDemoProductionBatch();
 }
 
@@ -383,6 +381,7 @@ function loadDemoProductionBatch() {
     { text: 'Labour wages for assembly team - 40 regular hours + 10 overtime hours at ₹200/hour', amount: 11000, regular_hours: 40, overtime_hours: 10, rate: 200 },
     { text: 'Raw material purchase - paper and ink supplies from PrintHub vendor', amount: 21600, invoice_id: 'INV-100', vendor: 'PrintHub' },
     { text: 'Rent for factory premises December 2026', amount: 5000, category: 'Rent', shared: true },
+    { text: 'Maintenance contract for machinery quarterly service', amount: 2000, category: 'Maintenance', shared: false },
     { text: 'Sales to Corporate Client A - 900 units at ₹60/unit', amount: 54000, customer: 'Corporate Client A', units_sold: 900, price: 60, channel: 'B2B' },
     { text: 'Sales to Retail Customer B - 50 units at ₹65/unit', amount: 3250, customer: 'Retail Customer B', units_sold: 50, price: 65, channel: 'B2C' },
   ];
@@ -511,7 +510,6 @@ function renderAIResults() {
     </article>
   `).join('');
 
-  // Insert agent pipeline at top of results
   const resultsSection = document.getElementById('ai-results-section');
   let agentsBanner = document.getElementById('ai-agents-banner');
   if (!agentsBanner) {
@@ -531,7 +529,7 @@ function renderAIResults() {
     </div>
   `;
 
-  // Categorization grid with agent names
+  // Categorization grid
   const catGrid = document.getElementById('ai-categorization-grid');
   const catCounts = state.aiCategorized.reduce((acc, c) => {
     acc[c.category] = (acc[c.category] || 0) + 1;
@@ -660,7 +658,6 @@ async function submitProductionApproval(approve) {
       state.productionApproved = true;
       renderProductionReport();
       document.getElementById('prod-report-section').hidden = false;
-      // Hide approval section
       document.getElementById('ai-approval-section').hidden = true;
     } else {
       navigateTo('landing');
@@ -753,7 +750,6 @@ function renderProductionReport() {
 // ============================================================================
 
 async function checkBackend() {
-  const badge = document.getElementById('batch-id-pill');
   try {
     const resp = await fetch('/api/health');
     if (resp.ok) {
@@ -775,7 +771,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
-  // Chat launcher (simple toggle)
+  // Chat launcher
   const launcher = document.getElementById('chat-launcher');
   const panel = document.getElementById('chat-panel');
   if (launcher && panel) {
@@ -788,8 +784,3 @@ document.addEventListener('DOMContentLoaded', () => {
   // Start on landing
   navigateTo('landing');
 });
-
-// ============================================================================
-// Chat (simple stub - delegates to existing chat.js if loaded)
-// ============================================================================
-// chat.js handles its own wiring via DOMContentLoaded
