@@ -14,7 +14,17 @@ except ImportError:
 
 from neon_config import neon_config
 
-DB_PATH = os.getenv("LEDGERLENS_DB", "data/bank_ledger.db")
+DB_PATH = os.getenv("LEDGERLENS_DB", None)
+if DB_PATH is None:
+    # Try backend/data/ first (when run from root), then root/data/ (when run from backend/)
+    backend_data = os.path.join(os.path.dirname(__file__), "data", "bank_ledger.db")
+    root_data = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "bank_ledger.db")
+    if os.path.exists(backend_data):
+        DB_PATH = backend_data
+    elif os.path.exists(root_data):
+        DB_PATH = root_data
+    else:
+        DB_PATH = backend_data  # Default to backend/data for new installs
 
 # The demo batch lives in frontend/app.js (DEMO_BATCH_21). It is mirrored here
 # as synthetic rows so the read-only chat can explain the batch that is on

@@ -42,7 +42,17 @@ class NeonConfig:
         self.neon_realtime_url = os.getenv("NEON_REALTIME_URL")
 
         # Local fallback paths
-        self.local_db_path = os.getenv("LEDGERLENS_DB", "data/bank_ledger.db")
+        self.local_db_path = os.getenv("LEDGERLENS_DB", None)
+        if self.local_db_path is None:
+            # Try backend/data/ first (when run from root), then root/data/ (when run from backend/)
+            backend_data = os.path.join(os.path.dirname(__file__), "data", "bank_ledger.db")
+            root_data = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data", "bank_ledger.db")
+            if os.path.exists(backend_data):
+                self.local_db_path = backend_data
+            elif os.path.exists(root_data):
+                self.local_db_path = root_data
+            else:
+                self.local_db_path = backend_data  # Default to backend/data for new installs
 
     @property
     def is_neon_enabled(self) -> bool:

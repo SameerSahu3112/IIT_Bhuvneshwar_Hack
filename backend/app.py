@@ -1,9 +1,13 @@
 import mimetypes
 import os
+import sys
 import uuid
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
+
+# Add backend directory to Python path so modules can import each other
+sys.path.insert(0, os.path.dirname(__file__))
 
 from dotenv import load_dotenv
 from google import genai
@@ -44,9 +48,9 @@ load_dotenv()
 mimetypes.add_type("application/zip", ".lottie")
 
 BASE_DIR = Path(__file__).resolve().parent
-FRONTEND_DIR = BASE_DIR / "frontend"
-DATA_DIR = BASE_DIR / "data"
-SKILL_PATH = BASE_DIR / "skills" / "expense_audit_SKILL.md"
+FRONTEND_DIR = BASE_DIR.parent / "frontend"
+DATA_DIR = BASE_DIR.parent / "data"
+SKILL_PATH = BASE_DIR.parent / "skills" / "expense_audit_SKILL.md"
 
 
 _db_ready = False

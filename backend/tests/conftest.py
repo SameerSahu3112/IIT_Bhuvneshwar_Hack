@@ -6,6 +6,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+# Data files are at project root (one level above backend/)
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 # Point every module at an isolated database before they are imported.
 TEST_DB = str(Path(tempfile.mkdtemp(prefix="ledgerlens-test-")) / "test.db")
@@ -28,7 +30,7 @@ def db():
     if os.path.exists(TEST_DB):
         os.remove(TEST_DB)
     setup_db.init_db(TEST_DB)
-    audit_tools.run_audit(str(ROOT / "data" / "invoices.csv"), batch_id="LL-TEST")
+    audit_tools.run_audit(str(PROJECT_ROOT / "data" / "invoices.csv"), batch_id="LL-TEST")
     return TEST_DB
 
 

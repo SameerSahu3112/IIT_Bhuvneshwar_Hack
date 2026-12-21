@@ -609,6 +609,10 @@ globalThis.tailwind.config = {
 
   </div>
 
+  <!-- API Configuration — set VITE_API_BASE_URL in Vercel env vars, or edit frontend/app.js directly -->
+  <script>
+    window.API_BASE_URL = '';
+  </script>
   <script type="module" src="./app.js"></script>
   <script type="module" src="./chat.js"></script>
 </body>

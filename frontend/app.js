@@ -1,5 +1,8 @@
 // LedgerLens Animated Frontend — Landing + Vendor Invoice Audit + Production AI Audit
 
+// API Configuration — set via window.API_BASE_URL or defaults to relative path
+const API_BASE = (typeof window !== 'undefined' && window.API_BASE_URL) || '';
+
 const state = {
   currentView: 'landing',
   backendAvailable: false,
@@ -193,7 +196,7 @@ async function runVendorAudit() {
   btn.disabled = true;
 
   try {
-    const resp = await fetch('/api/audit', {
+    const resp = await fetch(API_BASE + '/api/audit', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ source: 'workspace' }),
@@ -307,7 +310,7 @@ function renderVendorAuditResults() {
       return;
     }
     try {
-      const resp = await fetch('/api/approve', {
+      const resp = await fetch(API_BASE + '/api/approve', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -457,7 +460,7 @@ async function runAIAnalysis() {
   btn.disabled = true;
 
   try {
-    const resp = await fetch('/api/ai/analyze-production', {
+    const resp = await fetch(API_BASE + '/api/ai/analyze-production', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -645,7 +648,7 @@ async function submitProductionApproval(approve) {
   btn.disabled = true;
 
   try {
-    const resp = await fetch('/api/production/approve', {
+    const resp = await fetch(API_BASE + '/api/production/approve', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ batch_id: state.productionBatchId, approve_costs: approve }),
@@ -751,7 +754,7 @@ function renderProductionReport() {
 
 async function checkBackend() {
   try {
-    const resp = await fetch('/api/health');
+    const resp = await fetch(API_BASE + '/api/health');
     if (resp.ok) {
       state.backendAvailable = true;
     }
