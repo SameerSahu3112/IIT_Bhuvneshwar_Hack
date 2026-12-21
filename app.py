@@ -1,6 +1,8 @@
 import mimetypes
 import os
 import sqlite3
+import uuid
+from collections import Counter
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -23,6 +25,7 @@ from production_tools import (
     OVERTIME_MULTIPLIER,
     OVERHEAD_ALLOCATION_RULE,
 )
+from ai_agent import categorize_document, extract_batch_details, detect_anomalies, propose_reinvestment
 
 load_dotenv()
 mimetypes.add_type("application/zip", ".lottie")
@@ -534,6 +537,195 @@ async def api_production_approve(request):
     })
 
 
+# ---------------------------------------------------------------------------
+# AI Agent endpoints (categorization, batch extraction, P&L, damage control)
+# ---------------------------------------------------------------------------
+
+async def api_ai_categorize(request):
+    """AI agent categorizes a document into material/labour/utility/overhead/sales."""
+    ensure_db_initialized()
+    payload = await request.json()
+    text = payload.get("text", "")
+    result = categorize_document(text)
+    return JSONResponse(result)
+
+
+async def api_ai_extract_batch(request):
+    """AI agent extracts batch details from document text."""
+    ensure_db_initialized()
+    payload = await request.json()
+    text = payload.get("text", "")
+    existing = payload.get("existing_data", {})
+    result = extract_batch_details(text, existing)
+    return JSONResponse(result)
+
+
+async def api_ai_analyze_production(request):
+    """AI agent full analysis: categorize entries, detect anomalies, compute P&L, propose reinvestment.
+
+    The AI agent:
+    1. Categorizes each uploaded document
+    2. Extracts batch details
+    3. Computes P&L using Python (never LLM)
+    4. Detects anomalies for damage control
+    5. Proposes reinvestment options (PROPOSED status only)
+    """
+    ensure_db_initialized()
+    import production_tools as pt
+
+    payload = await request.json()
+    documents = payload.get("documents", [])  # List of {text, amount, units, ...}
+    batch_id = payload.get("batch_id") or f"PB-AI-{uuid.uuid4().hex[:6].upper()}"
+
+    # Step 1: Categorize each document
+    categorized = []
+    for doc in documents:
+        cat_result = categorize_document(doc.get("text", ""))
+        categorized.append({
+            **doc,
+            "category": cat_result["category"],
+            "confidence": cat_result["confidence"],
+            "categorization_reason": cat_result["reason"],
+        })
+
+    # Step 2: Extract batch details from all document text
+    all_text = " ".join(doc.get("text", "") for doc in documents)
+    batch_details = extract_batch_details(all_text)
+
+    # Step 3: Build production data from categorized entries
+    material_lots = []
+    labour_entries = []
+    utility_bills = []
+    overheads = []
+    sales = []
+
+    for entry in categorized:
+        cat = entry["category"]
+        amount = entry.get("amount", 0)
+        units = entry.get("units", 0)
+        rate = entry.get("rate", 0)
+
+        if cat == "material":
+            material_lots.append({
+                "invoice_id": entry.get("invoice_id", f"AI-{uuid.uuid4().hex[:6]}"),
+                "amount": amount,
+                "vendor": entry.get("vendor", "AI Categorized"),
+            })
+        elif cat == "labour":
+            labour_entries.append({
+                "team": entry.get("team", "AI Team"),
+                "regular_hours": entry.get("regular_hours", 0),
+                "overtime_hours": entry.get("overtime_hours", 0),
+                "rate": rate,
+            })
+        elif cat == "utility":
+            utility_bills.append({
+                "utility_type": entry.get("utility_type", "Utility"),
+                "units": units,
+                "rate": rate,
+                "fixed_charge": entry.get("fixed_charge", 0),
+                "period": entry.get("period", "AI Period"),
+            })
+        elif cat == "overhead":
+            overheads.append({
+                "category": entry.get("category_name", "Overhead"),
+                "amount": amount,
+                "shared": entry.get("shared", False),
+            })
+        elif cat == "sales":
+            sales.append({
+                "customer": entry.get("customer", "AI Customer"),
+                "units_sold": units,
+                "price": rate,
+                "sale_date": entry.get("sale_date", "2026-12-12"),
+                "channel": entry.get("channel", "B2B"),
+            })
+
+    # Step 4: Compute P&L using Python (never LLM)
+    units_produced = batch_details.get("units_produced") or sum(
+        s.get("units_sold", 0) for s in sales
+    ) or len(material_lots) * 100
+    units_defective = payload.get("units_defective", 0)
+
+    # Create a temporary batch for P&L computation
+    temp_batch_id = f"TEMP-{batch_id}"
+    pt.create_production_batch(
+        temp_batch_id,
+        batch_details.get("product") or "AI Product",
+        units_produced,
+        units_defective,
+        batch_details.get("batch_date") or "2026-12-12",
+        status="COSTED",
+    )
+
+    # Link material lots
+    for lot in material_lots:
+        try:
+            pt.link_material_lot(temp_batch_id, lot["invoice_id"], lot["amount"])
+        except ValueError:
+            pass  # Invoice not in bank_ledger, skip
+
+    # Add labour entries
+    for lab in labour_entries:
+        pt.add_labour_entry(temp_batch_id, lab["team"], lab["regular_hours"],
+                           lab["overtime_hours"], lab["rate"])
+
+    # Add utility bills
+    for u in utility_bills:
+        pt.add_utility_bill(temp_batch_id, u["utility_type"], u["units"],
+                           u["rate"], u["fixed_charge"], u["period"])
+
+    # Add overheads
+    for o in overheads:
+        pt.add_overhead(temp_batch_id, o["category"], o["amount"], o["shared"])
+
+    # Add sales
+    for s in sales:
+        pt.add_sale(temp_batch_id, s["customer"], s["units_sold"], s["price"],
+                   s["sale_date"], s["channel"])
+
+    # Compute P&L
+    pnl = pt.compute_pnl(temp_batch_id)
+
+    # Step 5: Detect anomalies (damage control)
+    all_entries = (
+        [{"type": "material", "amount": l["amount"]} for l in material_lots] +
+        [{"type": "labour", "amount": l.get("regular_hours", 0) * l.get("rate", 0),
+          "regular_hours": l.get("regular_hours", 0), "overtime_hours": l.get("overtime_hours", 0)}
+         for l in labour_entries] +
+        [{"type": "utility", "amount": u.get("units", 0) * u.get("rate", 0) + u.get("fixed_charge", 0),
+          "units": u.get("units", 0)} for u in utility_bills] +
+        [{"type": "overhead", "amount": o.get("amount", 0)} for o in overheads]
+    )
+    anomalies = detect_anomalies(all_entries, {
+        "net_profit": float(pnl.get("net_profit", 0)),
+        "margin_percent": float(pnl.get("margin_percent", 0)),
+    })
+
+    # Step 6: Propose reinvestment options (PROPOSED only)
+    reinvestment = propose_reinvestment(anomalies, {
+        "net_profit": float(pnl.get("net_profit", 0)),
+        "margin_percent": float(pnl.get("margin_percent", 0)),
+    })
+
+    return JSONResponse({
+        "batch_id": batch_id,
+        "temp_batch_id": temp_batch_id,
+        "batch_details": batch_details,
+        "categorized_documents": categorized,
+        "categorization_summary": {
+            "total": len(categorized),
+            "by_category": dict(Counter(c["category"] for c in categorized)),
+        },
+        "pnl": pnl,
+        "anomalies": anomalies,
+        "anomaly_count": len(anomalies),
+        "reinvestment_options": reinvestment,
+        "disclaimer": "Decision aid only. Not a guaranteed return. All figures computed in Python.",
+        "message": "AI analysis complete. Human approval required for any action.",
+    })
+
+
 async def api_chat(request):
     try:
         payload = ChatRequest.model_validate(await request.json())
@@ -578,6 +770,10 @@ routes = [
     # Production lifecycle endpoints (upload -> audit -> approve -> report)
     Route("/api/production/upload", api_production_upload, methods=["POST"]),
     Route("/api/production/approve", api_production_approve, methods=["POST"]),
+    # AI Agent endpoints
+    Route("/api/ai/categorize", api_ai_categorize, methods=["POST"]),
+    Route("/api/ai/extract-batch", api_ai_extract_batch, methods=["POST"]),
+    Route("/api/ai/analyze-production", api_ai_analyze_production, methods=["POST"]),
     Mount("/", app=StaticFiles(directory=str(FRONTEND_DIR), html=True), name="frontend"),
 ]
 
