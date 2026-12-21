@@ -406,6 +406,9 @@ function loadDemoProductionBatch() {
   document.getElementById('ai-approval-section').hidden = true;
   document.getElementById('prod-report-section').hidden = true;
   document.getElementById('ai-run-btn').disabled = false;
+
+  // Auto-run AI analysis on demo load
+  setTimeout(() => runAIAnalysis(), 500);
 }
 
 async function handleProductionCsvFile(file) {
@@ -486,7 +489,49 @@ async function runAIAnalysis() {
 }
 
 function renderAIResults() {
-  // Categorization grid
+  // Agent pipeline banner
+  const agents = [
+    { name: 'Document Categorizer', role: 'Classifies each bill', icon: 'category', color: 'text-primary' },
+    { name: 'Batch Extractor', role: 'Extracts batch details', icon: 'description', color: 'text-warning' },
+    { name: 'P&L Calculator', role: 'Computes profit/loss (Python)', icon: 'calculate', color: 'text-clean' },
+    { name: 'Anomaly Detector', role: 'Flags damage control', icon: 'warning', color: 'text-error' },
+    { name: 'Reinvestment Proposer', role: 'Ranks investment options', icon: 'trending_up', color: 'text-ai' },
+  ];
+
+  const agentsHtml = agents.map((a, i) => `
+    <article class="p-3 rounded-md border border-outline-variant bg-surface-container-low/40 flex items-center gap-3">
+      <span class="w-8 h-8 rounded-full bg-${a.color.replace('text-', '')}-container text-${a.color.replace('text-', '')} flex items-center justify-center shrink-0">
+        <span class="material-symbols-outlined text-[14px]" aria-hidden="true">${a.icon}</span>
+      </span>
+      <div class="flex-1 min-w-0">
+        <p class="font-title text-title-sm text-on-surface truncate">${a.name}</p>
+        <p class="font-body text-body-xs text-on-surface-variant truncate">${a.role}</p>
+      </div>
+      ${i < agents.length - 1 ? '<span class="material-symbols-outlined text-[14px] text-on-surface-variant">chevron_right</span>' : ''}
+    </article>
+  `).join('');
+
+  // Insert agent pipeline at top of results
+  const resultsSection = document.getElementById('ai-results-section');
+  let agentsBanner = document.getElementById('ai-agents-banner');
+  if (!agentsBanner) {
+    agentsBanner = document.createElement('div');
+    agentsBanner.id = 'ai-agents-banner';
+    agentsBanner.className = 'mb-4';
+    resultsSection.insertBefore(agentsBanner, resultsSection.firstChild);
+  }
+  agentsBanner.innerHTML = `
+    <div class="bg-surface-card rounded-lg border border-outline-variant p-4 shadow-sm mb-4">
+      <h3 class="font-headline text-headline-sm text-on-surface mb-3">AI Agent Pipeline</h3>
+      <div class="flex flex-col sm:flex-row gap-3">${agentsHtml}</div>
+      <p class="font-body text-body-xs text-on-surface-variant mt-3">
+        <span class="material-symbols-outlined text-[14px] text-ai" aria-hidden="true">smart_toy</span>
+        Each agent has one job. All money math is done in Python — never by the LLM.
+      </p>
+    </div>
+  `;
+
+  // Categorization grid with agent names
   const catGrid = document.getElementById('ai-categorization-grid');
   const catCounts = state.aiCategorized.reduce((acc, c) => {
     acc[c.category] = (acc[c.category] || 0) + 1;
@@ -503,6 +548,7 @@ function renderAIResults() {
           <span class="font-mono text-mono-sm text-on-surface-variant">${count}</span>
         </div>
         <p class="font-title text-title-sm text-on-surface">${cat.charAt(0).toUpperCase() + cat.slice(1)}</p>
+        <p class="font-body text-body-xs text-on-surface-variant">Agent: Document Categorizer</p>
       </article>
     `;
   }).join('');
@@ -526,6 +572,10 @@ function renderAIResults() {
       <span class="font-label text-label-sm text-on-surface-variant">Units Defective</span>
       <p class="font-mono text-mono-sm text-on-surface tabular-nums">${state.productionUnitsDefective}</p>
     </article>
+    <article class="p-3 rounded-md border border-outline-variant bg-surface-container-low/40">
+      <span class="font-label text-label-sm text-on-surface-variant">Agent</span>
+      <p class="font-body text-body-sm text-on-surface">Batch Extractor</p>
+    </article>
   `;
 
   // P&L
@@ -535,6 +585,15 @@ function renderAIResults() {
   document.getElementById('pnl-net').textContent = formatSignedINR(pnl.net_profit);
   document.getElementById('pnl-margin').textContent = `${pnl.margin_percent}%`;
   document.getElementById('pnl-net').className = `font-title text-title-sm ${pnl.is_loss ? 'text-error' : 'text-clean'} tabular-nums`;
+
+  // Add agent label to P&L section header
+  const pnlSection = document.getElementById('ai-pnl-section');
+  if (pnlSection && !pnlSection.querySelector('.agent-label')) {
+    const agentLabel = document.createElement('p');
+    agentLabel.className = 'agent-label font-body text-body-xs text-on-surface-variant mb-2';
+    agentLabel.innerHTML = '<span class="material-symbols-outlined text-[14px] text-clean" aria-hidden="true">calculate</span> Agent: P&L Calculator (all math in Python, never LLM)';
+    pnlSection.insertBefore(agentLabel, pnlSection.querySelector('.grid') || pnlSection.firstChild);
+  }
 
   // Anomalies
   const anomalyList = document.getElementById('ai-anomaly-list');
@@ -546,6 +605,7 @@ function renderAIResults() {
         <div class="flex items-start justify-between gap-2 mb-1">
           <span class="font-mono text-mono-xs text-on-surface-variant">${a.category}</span>
           <span class="font-label text-label-xs ${a.severity === 'critical' ? 'text-error' : a.severity === 'high' ? 'text-warning' : 'text-on-surface-variant'} bg-${a.severity === 'critical' ? 'error' : a.severity === 'high' ? 'warning' : 'surface'}-container/40 px-2 py-0.5 rounded">${a.severity}</span>
+          <span class="font-mono text-mono-xs text-on-surface-variant">Agent: Anomaly Detector</span>
         </div>
         <p class="font-body text-body-sm text-on-surface mb-1">${a.flag}</p>
         <p class="font-mono text-mono-xs text-on-surface-variant">${a.evidence}</p>
@@ -567,6 +627,7 @@ function renderAIResults() {
         </div>
         <p class="font-body text-body-sm text-on-surface-variant mb-1">${opt.expected_impact}</p>
         <p class="font-mono text-mono-xs text-on-surface-variant">Estimated cost: ${formatINR(opt.estimated_cost)}</p>
+        <p class="font-body text-body-xs text-on-surface-variant mt-1">Agent: Reinvestment Proposer</p>
       </article>
     `).join('');
   }

@@ -25,7 +25,15 @@ from production_tools import (
     OVERTIME_MULTIPLIER,
     OVERHEAD_ALLOCATION_RULE,
 )
-from ai_agent import categorize_document, extract_batch_details, detect_anomalies, propose_reinvestment
+from ai_agent import (
+    DocumentCategorizerAgent,
+    BatchExtractorAgent,
+    PnLCalculatorAgent,
+    AnomalyDetectorAgent,
+    ReinvestmentProposerAgent,
+    DEMO_PRODUCTION_DOCUMENTS,
+    DEMO_BATCH_META,
+)
 
 load_dotenv()
 mimetypes.add_type("application/zip", ".lottie")
@@ -561,156 +569,126 @@ async def api_ai_extract_batch(request):
 
 
 async def api_ai_analyze_production(request):
-    """AI agent full analysis: categorize entries, detect anomalies, compute P&L, propose reinvestment.
+    """AI agent full analysis pipeline using named agents.
 
-    The AI agent:
-    1. Categorizes each uploaded document
-    2. Extracts batch details
-    3. Computes P&L using Python (never LLM)
-    4. Detects anomalies for damage control
-    5. Proposes reinvestment options (PROPOSED status only)
+    Pipeline:
+      1. Document Categorizer Agent  → classifies each bill
+      2. Batch Extractor Agent       → extracts batch details
+      3. P&L Calculator Agent        → computes P&L in Python (never LLM)
+      4. Anomaly Detector Agent      → flags damage control issues
+      5. Reinvestment Proposer Agent → ranks reinvestment options (PROPOSED)
     """
     ensure_db_initialized()
     import production_tools as pt
 
     payload = await request.json()
-    documents = payload.get("documents", [])  # List of {text, amount, units, ...}
+    documents = payload.get("documents", [])
     batch_id = payload.get("batch_id") or f"PB-AI-{uuid.uuid4().hex[:6].upper()}"
+    units_defective = int(payload.get("units_defective", 0) or 0)
 
-    # Step 1: Categorize each document
+    # ========================================================================
+    # AGENT 1: Document Categorizer — classify each uploaded bill
+    # ========================================================================
     categorized = []
     for doc in documents:
-        cat_result = categorize_document(doc.get("text", ""))
+        cat_result = DocumentCategorizerAgent.categorize(doc.get("text", ""))
         categorized.append({
             **doc,
             "category": cat_result["category"],
             "confidence": cat_result["confidence"],
             "categorization_reason": cat_result["reason"],
+            "agent": cat_result["agent"],
         })
 
-    # Step 2: Extract batch details from all document text
+    # ========================================================================
+    # AGENT 2: Batch Extractor — extract batch details from document text
+    # ========================================================================
     all_text = " ".join(doc.get("text", "") for doc in documents)
-    batch_details = extract_batch_details(all_text)
+    batch_details = BatchExtractorAgent.extract(all_text)
 
-    # Step 3: Build production data from categorized entries
-    material_lots = []
-    labour_entries = []
-    utility_bills = []
-    overheads = []
-    sales = []
+    # ========================================================================
+    # AGENT 3: P&L Calculator — compute all figures in Python (never LLM)
+    # ========================================================================
+    # Normalize categorized entries: map units_sold->units, price->rate for sales
+    pnl_entries = []
+    for e in categorized:
+        pnl_entry = dict(e)
+        if "units_sold" in e and "units" not in e:
+            pnl_entry["units"] = e["units_sold"]
+        if "price" in e and "rate" not in e:
+            pnl_entry["rate"] = e["price"]
+        pnl_entries.append(pnl_entry)
 
-    for entry in categorized:
-        cat = entry["category"]
-        amount = entry.get("amount", 0)
-        units = entry.get("units", 0)
-        rate = entry.get("rate", 0)
-
-        if cat == "material":
-            material_lots.append({
-                "invoice_id": entry.get("invoice_id", f"AI-{uuid.uuid4().hex[:6]}"),
-                "amount": amount,
-                "vendor": entry.get("vendor", "AI Categorized"),
-            })
-        elif cat == "labour":
-            labour_entries.append({
-                "team": entry.get("team", "AI Team"),
-                "regular_hours": entry.get("regular_hours", 0),
-                "overtime_hours": entry.get("overtime_hours", 0),
-                "rate": rate,
-            })
-        elif cat == "utility":
-            utility_bills.append({
-                "utility_type": entry.get("utility_type", "Utility"),
-                "units": units,
-                "rate": rate,
-                "fixed_charge": entry.get("fixed_charge", 0),
-                "period": entry.get("period", "AI Period"),
-            })
-        elif cat == "overhead":
-            overheads.append({
-                "category": entry.get("category_name", "Overhead"),
-                "amount": amount,
-                "shared": entry.get("shared", False),
-            })
-        elif cat == "sales":
-            sales.append({
-                "customer": entry.get("customer", "AI Customer"),
-                "units_sold": units,
-                "price": rate,
-                "sale_date": entry.get("sale_date", "2026-12-12"),
-                "channel": entry.get("channel", "B2B"),
-            })
-
-    # Step 4: Compute P&L using Python (never LLM)
-    units_produced = batch_details.get("units_produced") or sum(
-        s.get("units_sold", 0) for s in sales
-    ) or len(material_lots) * 100
-    units_defective = payload.get("units_defective", 0)
-
-    # Create a temporary batch for P&L computation
-    temp_batch_id = f"TEMP-{batch_id}"
-    pt.create_production_batch(
-        temp_batch_id,
-        batch_details.get("product") or "AI Product",
-        units_produced,
-        units_defective,
-        batch_details.get("batch_date") or "2026-12-12",
-        status="COSTED",
-    )
-
-    # Link material lots
-    for lot in material_lots:
-        try:
-            pt.link_material_lot(temp_batch_id, lot["invoice_id"], lot["amount"])
-        except ValueError:
-            pass  # Invoice not in bank_ledger, skip
-
-    # Add labour entries
-    for lab in labour_entries:
-        pt.add_labour_entry(temp_batch_id, lab["team"], lab["regular_hours"],
-                           lab["overtime_hours"], lab["rate"])
-
-    # Add utility bills
-    for u in utility_bills:
-        pt.add_utility_bill(temp_batch_id, u["utility_type"], u["units"],
-                           u["rate"], u["fixed_charge"], u["period"])
-
-    # Add overheads
-    for o in overheads:
-        pt.add_overhead(temp_batch_id, o["category"], o["amount"], o["shared"])
-
-    # Add sales
-    for s in sales:
-        pt.add_sale(temp_batch_id, s["customer"], s["units_sold"], s["price"],
-                   s["sale_date"], s["channel"])
-
-    # Compute P&L
-    pnl = pt.compute_pnl(temp_batch_id)
-
-    # Step 5: Detect anomalies (damage control)
-    all_entries = (
-        [{"type": "material", "amount": l["amount"]} for l in material_lots] +
-        [{"type": "labour", "amount": l.get("regular_hours", 0) * l.get("rate", 0),
-          "regular_hours": l.get("regular_hours", 0), "overtime_hours": l.get("overtime_hours", 0)}
-         for l in labour_entries] +
-        [{"type": "utility", "amount": u.get("units", 0) * u.get("rate", 0) + u.get("fixed_charge", 0),
-          "units": u.get("units", 0)} for u in utility_bills] +
-        [{"type": "overhead", "amount": o.get("amount", 0)} for o in overheads]
-    )
-    anomalies = detect_anomalies(all_entries, {
-        "net_profit": float(pnl.get("net_profit", 0)),
-        "margin_percent": float(pnl.get("margin_percent", 0)),
+    pnl = PnLCalculatorAgent.calculate(pnl_entries, {
+        "units_produced": batch_details.get("units_produced") or payload.get("units_produced", 0),
+        "units_defective": units_defective,
     })
 
-    # Step 6: Propose reinvestment options (PROPOSED only)
-    reinvestment = propose_reinvestment(anomalies, {
-        "net_profit": float(pnl.get("net_profit", 0)),
-        "margin_percent": float(pnl.get("margin_percent", 0)),
+    # ========================================================================
+    # AGENT 4: Anomaly Detector — flag damage control issues
+    # ========================================================================
+    all_entries = []
+    for e in categorized:
+        cat = e.get("category", "").lower()
+        amount = float(e.get("amount", 0))
+        units = float(e.get("units", 0))
+        rate = float(e.get("rate", 0))
+        reg_h = float(e.get("regular_hours", 0))
+        ot_h = float(e.get("overtime_hours", 0))
+        fixed = float(e.get("fixed_charge", 0))
+
+        if cat == "material":
+            all_entries.append({"category": cat, "type": "material", "amount": amount})
+        elif cat == "labour":
+            all_entries.append({
+                "category": cat,
+                "type": "labour",
+                "amount": reg_h * rate + ot_h * rate * 1.5,
+                "regular_hours": reg_h,
+                "overtime_hours": ot_h,
+            })
+        elif cat == "utility":
+            all_entries.append({
+                "category": cat,
+                "type": "utility",
+                "amount": units * rate + fixed,
+                "units": units,
+            })
+        elif cat == "sales":
+            sales_units = e.get("units_sold", units)
+            sales_rate = e.get("price", rate)
+            all_entries.append({
+                "category": cat,
+                "type": "sales",
+                "amount": sales_units * sales_rate,
+                "units": sales_units,
+                "rate": sales_rate,
+            })
+        elif cat == "overhead":
+            all_entries.append({"category": cat, "type": "overhead", "amount": amount})
+
+    anomalies = AnomalyDetectorAgent.detect(all_entries, {
+        "net_profit": float(pnl["net_profit"]),
+        "margin_percent": float(pnl["margin_percent"]),
+    })
+
+    # ========================================================================
+    # AGENT 5: Reinvestment Proposer — rank options (PROPOSED only)
+    # ========================================================================
+    reinvestment = ReinvestmentProposerAgent.propose(anomalies, {
+        "net_profit": float(pnl["net_profit"]),
+        "margin_percent": float(pnl["margin_percent"]),
     })
 
     return JSONResponse({
         "batch_id": batch_id,
-        "temp_batch_id": temp_batch_id,
+        "agents": [
+            {"name": DocumentCategorizerAgent.name, "role": DocumentCategorizerAgent.role},
+            {"name": BatchExtractorAgent.name, "role": BatchExtractorAgent.role},
+            {"name": PnLCalculatorAgent.name, "role": PnLCalculatorAgent.role},
+            {"name": AnomalyDetectorAgent.name, "role": AnomalyDetectorAgent.role},
+            {"name": ReinvestmentProposerAgent.name, "role": ReinvestmentProposerAgent.role},
+        ],
         "batch_details": batch_details,
         "categorized_documents": categorized,
         "categorization_summary": {

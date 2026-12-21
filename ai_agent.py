@@ -1,25 +1,22 @@
-"""AI Agent for Production Costing & P&L.
+"""AI Agents for Production Costing & P&L.
 
-The AI agent does NOT do math. It only:
-1. Categorizes uploaded documents (material/labour/utility/overhead/sales)
-2. Extracts batch details (product name, units, dates) from document text
-3. Flags anomalies for human review
-4. Proposes reinvestment options
-
-All money computation is done in Python (production_tools.py) - never by the LLM.
+Each agent has ONE job. The LLM never does math — all figures are computed
+in Python (production_tools.py). Agents only classify, extract, flag, and
+propose; humans must approve everything.
 """
 
 import os
 import re
-import json
 import uuid
-from datetime import datetime
-from decimal import Decimal
 from collections import Counter
+from decimal import Decimal
 
 DB_PATH = os.getenv("LEDGERLENS_DB", "data/bank_ledger.db")
 
-# Keywords for auto-categorization (deterministic, not LLM)
+# ---------------------------------------------------------------------------
+# Agent 1: Document Categorizer
+# Classifies each uploaded document into material/labour/utility/overhead/sales
+# ---------------------------------------------------------------------------
 CATEGORY_KEYWORDS = {
     "material": [
         "invoice", "bill", "supply", "raw", "material", "paper", "fabric",
@@ -28,7 +25,7 @@ CATEGORY_KEYWORDS = {
     ],
     "labour": [
         "labour", "labor", "wages", "salary", "payroll", "worker", "employee",
-        "staff", "overtime", "shift", "contract", "manpower", "hr", "human resource",
+        "staff", "overtime", "shift", "contract", "manpower", "hr",
     ],
     "utility": [
         "electricity", "power", "water", "gas", "fuel", "diesel", "petrol",
@@ -48,193 +45,272 @@ CATEGORY_KEYWORDS = {
 }
 
 
-def categorize_document(text: str) -> dict:
-    """Auto-categorize a document based on its text content.
+class DocumentCategorizerAgent:
+    """Categorizes uploaded bills/documents into cost categories."""
 
-    Returns the most likely category and confidence score.
-    Purely keyword-based - no LLM, no math.
-    """
-    text_lower = (text or "").lower()
-    scores = {}
+    name = "Document Categorizer"
+    role = "Classifies each bill into material / labour / utility / overhead / sales"
 
-    for category, keywords in CATEGORY_KEYWORDS.items():
-        score = sum(1 for kw in keywords if kw in text_lower)
-        if score > 0:
-            scores[category] = score
+    @staticmethod
+    def categorize(text: str) -> dict:
+        text_lower = (text or "").lower()
+        scores = {}
+        for category, keywords in CATEGORY_KEYWORDS.items():
+            score = sum(1 for kw in keywords if kw in text_lower)
+            if score > 0:
+                scores[category] = score
 
-    if not scores:
+        if not scores:
+            return {
+                "agent": DocumentCategorizerAgent.name,
+                "category": "overhead",
+                "confidence": 0.0,
+                "reason": "No matching keywords; defaulting to overhead",
+            }
+
+        best_category = max(scores, key=scores.get)
+        total = sum(scores.values())
+        confidence = scores[best_category] / total
+
         return {
-            "category": "overhead",
-            "confidence": 0.0,
-            "reason": "No matching keywords found, defaulting to overhead",
+            "agent": DocumentCategorizerAgent.name,
+            "category": best_category,
+            "confidence": round(confidence, 2),
+            "reason": f"Matched {scores[best_category]} keyword(s) for {best_category}",
         }
 
-    best_category = max(scores, key=scores.get)
-    total_matches = sum(scores.values())
-    confidence = scores[best_category] / total_matches
 
-    return {
-        "category": best_category,
-        "confidence": round(confidence, 2),
-        "reason": f"Matched {scores[best_category]} keyword(s) for {best_category}",
-    }
+# ---------------------------------------------------------------------------
+# Agent 2: Batch Extractor
+# Extracts batch details (product, units, batch ID, date) from document text
+# ---------------------------------------------------------------------------
+class BatchExtractorAgent:
+    """Extracts production batch details from unstructured document text."""
 
+    name = "Batch Extractor"
+    role = "Extracts product name, units produced, batch ID, and date from bills"
 
-def extract_batch_details(text: str, existing_data: dict = None) -> dict:
-    """Extract batch details from document text.
+    @staticmethod
+    def extract(text: str, existing_data: dict = None) -> dict:
+        text_lower = (text or "").lower()
+        existing_data = existing_data or {}
 
-    Looks for product names, quantities, dates, batch numbers.
-    Returns extracted info - does NOT compute any money figures.
-    """
-    text_lower = (text or "").lower()
-    existing_data = existing_data or {}
-
-    # Extract potential product names (look for common product indicators)
-    product_patterns = [
-        r"(?:product|item|sku|part|model)\s*[:=]\s*([^\n,;]+)",
-        r"(?:manufactur|produc|make)\s+([a-z0-9\s\-]+?)(?:\s|,|\.|$)",
-    ]
-
-    extracted_product = None
-    for pattern in product_patterns:
-        match = re.search(pattern, text_lower)
-        if match:
-            candidate = match.group(1).strip().title()
-            if len(candidate) > 2 and len(candidate) < 50:
+        product_match = re.search(
+            r"(?:product|item|sku|part|model)\s*[:=]\s*([^\n,;]+)", text_lower
+        )
+        extracted_product = None
+        if product_match:
+            candidate = product_match.group(1).strip().title()
+            if 2 < len(candidate) < 50:
                 extracted_product = candidate
-                break
 
-    # Extract quantity indicators
-    qty_patterns = [
-        r"(?:qty|quantity|units|pcs|pieces)\s*[:=]\s*(\d+)",
-        r"(\d+)\s*(?:units|pcs|pieces|units produced)",
-    ]
+        qty_match = re.search(
+            r"(?:qty|quantity|units|pcs|pieces)\s*[:=]\s*(\d+)", text_lower
+        )
+        if not qty_match:
+            qty_match = re.search(r"(\d+)\s*(?:units|pcs|pieces)", text_lower)
+        extracted_qty = int(qty_match.group(1)) if qty_match else None
 
-    extracted_qty = None
-    for pattern in qty_patterns:
-        match = re.search(pattern, text_lower)
-        if match:
-            extracted_qty = int(match.group(1))
-            break
+        batch_match = re.search(
+            r"(?:batch|lot)\s*(?:no|number|#)?\s*[:=]?\s*([a-z0-9\-]+)", text_lower
+        )
+        extracted_batch = batch_match.group(1).upper() if batch_match else None
 
-    # Extract batch number
-    batch_match = re.search(
-        r"(?:batch|lot)\s*(?:no|number|#)?\s*[:=]?\s*([a-z0-9\-]+)",
-        text_lower,
-    )
-    extracted_batch = batch_match.group(1).upper() if batch_match else None
+        date_match = re.search(r"(\d{4}[-/]\d{2}[-/]\d{2})", text or "")
+        extracted_date = date_match.group(1) if date_match else None
 
-    # Extract date
-    date_match = re.search(
-        r"(\d{4}[-/]\d{2}[-/]\d{2})", text
-    )
-    extracted_date = date_match.group(1) if date_match else None
-
-    return {
-        "product": extracted_product or existing_data.get("product"),
-        "units_produced": extracted_qty or existing_data.get("units_produced"),
-        "batch_id": extracted_batch or existing_data.get("batch_id"),
-        "batch_date": extracted_date or existing_data.get("batch_date"),
-        "confidence": 0.7 if extracted_product else 0.3,
-    }
+        return {
+            "agent": BatchExtractorAgent.name,
+            "product": extracted_product or existing_data.get("product"),
+            "units_produced": extracted_qty or existing_data.get("units_produced"),
+            "batch_id": extracted_batch or existing_data.get("batch_id"),
+            "batch_date": extracted_date or existing_data.get("batch_date"),
+            "confidence": 0.7 if extracted_product else 0.3,
+        }
 
 
-def detect_anomalies(entries: list, pnl_data: dict = None) -> list:
-    """Detect anomalies in production entries for damage control.
+# ---------------------------------------------------------------------------
+# Agent 3: P&L Calculator (Python only — LLM never computes)
+# Computes material, labour, utility, overhead costs; revenue; profit/loss; margin
+# ---------------------------------------------------------------------------
+class PnLCalculatorAgent:
+    """Computes cost and profit/loss using Python — never the LLM."""
 
-    Returns list of anomaly flags with evidence - purely rule-based.
-    LLM only explains these flags; it does not create them.
-    """
-    anomalies = []
+    name = "P&L Calculator"
+    role = "Computes material/labour/utility/overhead costs, revenue, net profit, margin — in Python only"
 
-    for entry in entries:
-        entry_type = entry.get("type", "").lower()
-        amount = entry.get("amount", 0)
-        units = entry.get("units", 0)
+    OVERTIME_MULTIPLIER = Decimal("1.5")
 
-        # Round-number anomaly (possible estimate)
-        if amount > 1000 and amount == int(amount):
-            anomalies.append({
-                "type": "round_number",
-                "category": entry_type,
-                "flag": f"Round-number {entry_type} amount (possible estimate)",
-                "evidence": f"Amount: ₹{amount:,.0f}",
-                "severity": "medium",
-                "action": "Verify with actual meter reading or invoice",
-            })
+    @staticmethod
+    def calculate(categorized_entries: list, batch_meta: dict) -> dict:
+        """All math in Python. LLM only explains the output."""
 
-        # High utility consumption
-        if entry_type == "utility" and units > 500:
-            anomalies.append({
-                "type": "high_consumption",
-                "category": entry_type,
-                "flag": "High utility consumption vs norm",
-                "evidence": f"{units} units consumed",
-                "severity": "high",
-                "action": "Check for meter fault or wastage",
-            })
+        material_cost = Decimal("0")
+        labour_cost = Decimal("0")
+        utility_cost = Decimal("0")
+        overhead_cost = Decimal("0")
+        revenue = Decimal("0")
 
-        # Overtime exceeding regular hours
-        if entry_type == "labour":
-            ot = entry.get("overtime_hours", 0)
-            reg = entry.get("regular_hours", 0)
-            if ot > reg and reg > 0:
+        for e in categorized_entries:
+            cat = e.get("category", "")
+            amount = Decimal(str(e.get("amount", 0)))
+            units = Decimal(str(e.get("units", 0)))
+            rate = Decimal(str(e.get("rate", 0)))
+
+            if cat == "material":
+                material_cost += amount
+            elif cat == "labour":
+                reg_h = Decimal(str(e.get("regular_hours", 0)))
+                ot_h = Decimal(str(e.get("overtime_hours", 0)))
+                labour_cost += reg_h * rate + ot_h * rate * PnLCalculatorAgent.OVERTIME_MULTIPLIER
+            elif cat == "utility":
+                utility_cost += units * rate + Decimal(str(e.get("fixed_charge", 0)))
+            elif cat == "overhead":
+                overhead_cost += amount
+            elif cat == "sales":
+                revenue += units * rate
+
+        total_cost = material_cost + labour_cost + utility_cost + overhead_cost
+
+        units_produced = int(batch_meta.get("units_produced") or 0)
+        units_defective = int(batch_meta.get("units_defective") or 0)
+        good_units = units_produced - units_defective
+
+        cost_per_good_unit = (
+            total_cost / Decimal(str(good_units)) if good_units > 0 else Decimal("0")
+        )
+
+        gross_profit = revenue - material_cost
+        net_profit = revenue - total_cost  # negative = loss, never clamped
+        margin_pct = (
+            net_profit / revenue * Decimal("100") if revenue > 0 else Decimal("0")
+        )
+
+        return {
+            "agent": PnLCalculatorAgent.name,
+            "material_cost": str(material_cost.quantize(Decimal("0.01"))),
+            "labour_cost": str(labour_cost.quantize(Decimal("0.01"))),
+            "utility_cost": str(utility_cost.quantize(Decimal("0.01"))),
+            "overhead_cost": str(overhead_cost.quantize(Decimal("0.01"))),
+            "total_cost": str(total_cost.quantize(Decimal("0.01"))),
+            "cost_per_good_unit": str(cost_per_good_unit.quantize(Decimal("0.01"))),
+            "revenue": str(revenue.quantize(Decimal("0.01"))),
+            "gross_profit": str(gross_profit.quantize(Decimal("0.01"))),
+            "net_profit": str(net_profit.quantize(Decimal("0.01"))),
+            "is_loss": net_profit < 0,
+            "margin_percent": str(margin_pct.quantize(Decimal("0.01"))),
+            "good_units": good_units,
+            "units_produced": units_produced,
+            "units_defective": units_defective,
+            "overtime_multiplier": str(PnLCalculatorAgent.OVERTIME_MULTIPLIER),
+        }
+
+
+# ---------------------------------------------------------------------------
+# Agent 4: Anomaly Detector (Damage Control)
+# Flags issues for human review — LLM only explains them
+# ---------------------------------------------------------------------------
+class AnomalyDetectorAgent:
+    """Detects anomalies in production entries for damage control."""
+
+    name = "Anomaly Detector"
+    role = "Flags round-number estimates, high consumption, OT anomalies, losses, low margin"
+
+    @staticmethod
+    def detect(categorized_entries: list, pnl_data: dict = None) -> list:
+        anomalies = []
+
+        for e in categorized_entries:
+            cat = e.get("category", "").lower()
+            amount = Decimal(str(e.get("amount", 0)))
+            units = Decimal(str(e.get("units", 0)))
+
+            # Round-number amount > 1000 (possible estimate)
+            if amount > 1000 and amount == int(amount):
                 anomalies.append({
-                    "type": "overtime_anomaly",
-                    "category": entry_type,
-                    "flag": "Overtime hours exceed regular hours",
-                    "evidence": f"Regular: {reg}h, Overtime: {ot}h",
+                    "agent": AnomalyDetectorAgent.name,
+                    "category": cat,
+                    "type": "round_number",
+                    "flag": f"Round-number {cat} amount (possible estimate)",
+                    "evidence": f"₹{amount:,.0f}",
                     "severity": "medium",
-                    "action": "Review shift scheduling",
+                    "action": "Verify with actual meter reading or invoice",
                 })
 
-    # Loss detection from P&L
-    if pnl_data and pnl_data.get("net_profit", 0) < 0:
-        anomalies.append({
-            "type": "loss_detected",
-            "category": "pnl",
-            "flag": "Batch operating at a loss",
-            "evidence": f"Net profit: ₹{pnl_data['net_profit']:,.2f}",
-            "severity": "critical",
-            "action": "Review pricing, material costs, or production efficiency",
-        })
+            # High utility consumption
+            if cat == "utility" and units > 500:
+                anomalies.append({
+                    "agent": AnomalyDetectorAgent.name,
+                    "category": cat,
+                    "type": "high_consumption",
+                    "flag": "High utility consumption vs norm",
+                    "evidence": f"{units} units consumed",
+                    "severity": "high",
+                    "action": "Check for meter fault or wastage",
+                })
 
-    # Low margin warning
-    if pnl_data and pnl_data.get("margin_percent", 100) < 10:
-        anomalies.append({
-            "type": "low_margin",
-            "category": "pnl",
-            "flag": "Low profit margin",
-            "evidence": f"Margin: {pnl_data['margin_percent']:.1f}%",
-            "severity": "high",
-            "action": "Consider price increase or cost reduction",
-        })
+            # Overtime exceeding regular hours
+            if cat == "labour":
+                ot = Decimal(str(e.get("overtime_hours", 0)))
+                reg = Decimal(str(e.get("regular_hours", 0)))
+                if ot > reg and reg > 0:
+                    anomalies.append({
+                        "agent": AnomalyDetectorAgent.name,
+                        "category": cat,
+                        "type": "overtime_anomaly",
+                        "flag": "Overtime hours exceed regular hours",
+                        "evidence": f"Regular: {reg}h, Overtime: {ot}h",
+                        "severity": "medium",
+                        "action": "Review shift scheduling",
+                    })
 
-    return anomalies
+        # Loss / low margin from P&L
+        if pnl_data:
+            net = Decimal(str(pnl_data.get("net_profit", 0)))
+            margin = Decimal(str(pnl_data.get("margin_percent", 0)))
+            if net < 0:
+                anomalies.append({
+                    "agent": AnomalyDetectorAgent.name,
+                    "category": "pnl",
+                    "type": "loss_detected",
+                    "flag": "Batch operating at a loss",
+                    "evidence": f"Net profit: ₹{net:,.2f}",
+                    "severity": "critical",
+                    "action": "Review pricing, material costs, or production efficiency",
+                })
+            if 0 <= margin < 10:
+                anomalies.append({
+                    "agent": AnomalyDetectorAgent.name,
+                    "category": "pnl",
+                    "type": "low_margin",
+                    "flag": "Low profit margin",
+                    "evidence": f"Margin: {margin:.1f}%",
+                    "severity": "high",
+                    "action": "Consider price increase or cost reduction",
+                })
+
+        return anomalies
 
 
-def propose_reinvestment(anomalies: list, pnl_data: dict = None) -> list:
-    """Propose reinvestment options based on anomalies.
+# ---------------------------------------------------------------------------
+# Agent 5: Reinvestment Proposer
+# Ranks options based on anomalies — LLM only explains
+# ---------------------------------------------------------------------------
+class ReinvestmentProposerAgent:
+    """Ranks reinvestment options based on detected anomalies."""
 
-    Python ranks options; LLM only explains them.
-    """
-    options = []
+    name = "Reinvestment Proposer"
+    role = "Ranks investment options by anomaly theme — PROPOSED status only, human decides"
 
-    theme_counts = Counter()
-    for a in anomalies:
-        if a["type"] == "round_number":
-            theme_counts["metering"] += 1
-        elif a["type"] == "high_consumption":
-            theme_counts["energy_efficiency"] += 1
-        elif a["type"] == "overtime_anomaly":
-            theme_counts["labour_efficiency"] += 1
-        elif a["type"] == "loss_detected":
-            theme_counts["profitability"] += 1
-        elif a["type"] == "low_margin":
-            theme_counts["profitability"] += 1
+    THEME_MAP = {
+        "round_number": "metering",
+        "high_consumption": "energy_efficiency",
+        "overtime_anomaly": "labour_efficiency",
+        "loss_detected": "profitability",
+        "low_margin": "profitability",
+    }
 
-    # Map themes to investment options
-    option_map = {
+    OPTION_MAP = {
         "energy_efficiency": {
             "option": "Energy-efficient equipment upgrade",
             "estimated_cost": 50000,
@@ -257,30 +333,114 @@ def propose_reinvestment(anomalies: list, pnl_data: dict = None) -> list:
         },
     }
 
-    for theme, count in theme_counts.most_common():
-        if theme in option_map:
-            opt = option_map[theme].copy()
-            opt["theme"] = theme
-            opt["theme_count"] = count
-            opt["status"] = "PROPOSED"
-            options.append(opt)
+    @staticmethod
+    def propose(anomalies: list, pnl_data: dict = None) -> list:
+        theme_counts = Counter()
+        for a in anomalies:
+            theme = ReinvestmentProposerAgent.THEME_MAP.get(a.get("type"))
+            if theme:
+                theme_counts[theme] += 1
 
-    return options
+        options = []
+        for theme, count in theme_counts.most_common():
+            if theme in ReinvestmentProposerAgent.OPTION_MAP:
+                opt = ReinvestmentProposerAgent.OPTION_MAP[theme].copy()
+                opt["agent"] = ReinvestmentProposerAgent.name
+                opt["theme"] = theme
+                opt["theme_count"] = count
+                opt["status"] = "PROPOSED"
+                options.append(opt)
 
+        return options
+
+
+# ---------------------------------------------------------------------------
+# Convenience wrappers for API endpoints
+# ---------------------------------------------------------------------------
+
+def categorize_document(text: str) -> dict:
+    return DocumentCategorizerAgent.categorize(text)
+
+
+def extract_batch_details(text: str, existing_data: dict = None) -> dict:
+    return BatchExtractorAgent.extract(text, existing_data)
+
+
+def compute_pnl(categorized_entries: list, batch_meta: dict) -> dict:
+    return PnLCalculatorAgent.calculate(categorized_entries, batch_meta)
+
+
+def detect_anomalies(categorized_entries: list, pnl_data: dict = None) -> list:
+    return AnomalyDetectorAgent.detect(categorized_entries, pnl_data)
+
+
+def propose_reinvestment(anomalies: list, pnl_data: dict = None) -> list:
+    return ReinvestmentProposerAgent.propose(anomalies, pnl_data)
+
+
+# Demo data for instant demo
+DEMO_PRODUCTION_DOCUMENTS = [
+    {
+        "text": "Electricity bill for December 2026 - 500 units at ₹8/unit plus fixed charge ₹500",
+        "amount": 4500, "units": 500, "rate": 8, "fixed_charge": 500,
+    },
+    {
+        "text": "Water utility bill - 50 units at ₹15/unit plus fixed charge ₹100",
+        "amount": 850, "units": 50, "rate": 15, "fixed_charge": 100,
+    },
+    {
+        "text": "Labour wages for assembly team - 40 regular hours + 10 overtime hours at ₹200/hour",
+        "amount": 11000, "regular_hours": 40, "overtime_hours": 10, "rate": 200,
+    },
+    {
+        "text": "Raw material purchase - paper and ink supplies from PrintHub vendor",
+        "amount": 21600, "invoice_id": "INV-100", "vendor": "PrintHub",
+    },
+    {
+        "text": "Rent for factory premises December 2026",
+        "amount": 5000, "category": "Rent", "shared": True,
+    },
+    {
+        "text": "Maintenance contract for machinery quarterly service",
+        "amount": 2000, "category": "Maintenance", "shared": False,
+    },
+    {
+        "text": "Sales to Corporate Client A - 900 units at ₹60/unit",
+        "amount": 54000, "customer": "Corporate Client A", "units_sold": 900, "price": 60, "channel": "B2B",
+    },
+    {
+        "text": "Sales to Retail Customer B - 50 units at ₹65/unit",
+        "amount": 3250, "customer": "Retail Customer B", "units_sold": 50, "price": 65, "channel": "B2C",
+    },
+]
+
+DEMO_BATCH_META = {
+    "batch_id": "PB-AI-DEMO-001",
+    "product": "Eco Notebooks",
+    "units_produced": 1000,
+    "units_defective": 50,
+    "batch_date": "2026-12-10",
+}
 
 if __name__ == "__main__":
-    # Test categorization
-    print(categorize_document("Electricity bill for December 2026 - 500 units"))
-    print(categorize_document("Labour wages for assembly team - 40 regular + 10 OT hours"))
-    print(categorize_document("Raw material purchase invoice - Paper and ink"))
-
-    # Test batch extraction
-    print(extract_batch_details("Product: Eco Notebooks, Qty: 1000 units, Batch: PB-2026-001"))
-
-    # Test anomaly detection
-    entries = [
-        {"type": "utility", "amount": 5000, "units": 500},
-        {"type": "labour", "amount": 8000, "regular_hours": 40, "overtime_hours": 50},
-    ]
-    print(detect_anomalies(entries, {"net_profit": -5000, "margin_percent": -5.0}))
-    print(propose_reinvestment(detect_anomalies(entries, {"net_profit": -5000, "margin_percent": -5.0})))
+    # Quick test
+    print(DocumentCategorizerAgent.categorize("Electricity bill - 500 units"))
+    print(BatchExtractorAgent.extract("Product: Eco Notebooks, Qty: 1000 units"))
+    print(PnLCalculatorAgent.calculate(
+        [
+            {"category": "material", "amount": 21600},
+            {"category": "labour", "amount": 0, "regular_hours": 40, "overtime_hours": 10, "rate": 200},
+            {"category": "utility", "amount": 0, "units": 500, "rate": 8, "fixed_charge": 500},
+            {"category": "overhead", "amount": 7000},
+            {"category": "sales", "amount": 0, "units": 950, "rate": 60},
+        ],
+        {"units_produced": 1000, "units_defective": 50},
+    ))
+    print(AnomalyDetectorAgent.detect(
+        [{"category": "utility", "amount": 4500, "units": 500}],
+        {"net_profit": "-6400", "margin_percent": "-106.67"},
+    ))
+    print(ReinvestmentProposerAgent.propose(
+        [{"type": "high_consumption"}, {"type": "loss_detected"}],
+        {"net_profit": "-6400", "margin_percent": "-106.67"},
+    ))
