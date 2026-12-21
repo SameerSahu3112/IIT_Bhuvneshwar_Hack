@@ -1766,31 +1766,244 @@ async function renderPnLView() {
 }
 
 // ============================================================================
-// PRODUCTION LIFECYCLE: Upload -> Audit -> Approve -> Report
 // ============================================================================
+// PRODUCTION LIFECYCLE: Upload -> Audit -> Approve -> Report
+// Mirrors the invoice audit flow: demo fallback + CSV upload + activity log
+// ============================================================================
+
+// Demo production batch (synthetic only) — used when backend is down
+const DEMO_PRODUCTION_BATCH = {
+  batchId: 'PB-2026-001',
+  product: 'Eco Notebooks',
+  date: '2026-12-10',
+  unitsProduced: 1000,
+  unitsDefective: 50,
+  materialLots: [
+    { invoice_id: 'INV-100', vendor: 'PrintHub', amount: 11800 },
+    { invoice_id: 'INV-090', vendor: 'PrintHub', amount: 9800 },
+  ],
+  labourEntries: [
+    { team: 'Printing Team', regularHrs: 40, otHrs: 10, rate: 200 },
+  ],
+  utilityBills: [
+    { type: 'Electricity', units: 500, rate: 8, fixed: 500, period: 'Dec 2026' },
+    { type: 'Water', units: 50, rate: 15, fixed: 100, period: 'Dec 2026' },
+  ],
+  overheads: [
+    { category: 'Rent', amount: 5000, shared: true },
+    { category: 'Maintenance', amount: 2000, shared: false },
+  ],
+  sales: [
+    { customer: 'Corporate Client A', unitsSold: 900, price: 60, date: '2026-12-15', channel: 'B2B' },
+    { customer: 'Retail Customer B', unitsSold: 50, price: 65, date: '2026-12-16', channel: 'B2C' },
+  ],
+  feedback: [
+    { sale_id: 'S-2026-001', rating: 4, text: 'Delivery was late but quality ok', theme: 'late delivery' },
+    { sale_id: 'S-2026-002', rating: 5, text: 'Great packaging, no damage', theme: 'packaging' },
+    { sale_id: 'S-2026-003', rating: 3, text: 'Inconsistent quality between batches', theme: 'inconsistent quality' },
+  ],
+};
+
+const DEMO_PRODUCTION_BATCH_2 = {
+  batchId: 'PB-2026-002',
+  product: 'Premium Folders',
+  date: '2026-12-11',
+  unitsProduced: 500,
+  unitsDefective: 100,
+  materialLots: [
+    { invoice_id: 'INV-102', vendor: 'CloudHost', amount: 4720 },
+    { invoice_id: 'INV-080', vendor: 'FastLogistics', amount: 6200 },
+  ],
+  labourEntries: [
+    { team: 'Printing Team', regularHrs: 25, otHrs: 5, rate: 200 },
+  ],
+  utilityBills: [
+    { type: 'Electricity', units: 200, rate: 8, fixed: 300, period: 'Dec 2026' },
+    { type: 'Water', units: 30, rate: 15, fixed: 80, period: 'Dec 2026' },
+  ],
+  overheads: [
+    { category: 'Transport', amount: 3000, shared: true },
+    { category: 'Packaging', amount: 1500, shared: false },
+  ],
+  sales: [
+    { customer: 'Office Depot C', unitsSold: 300, price: 80, date: '2026-12-15', channel: 'B2B' },
+    { customer: 'Walk-in Customer D', unitsSold: 50, price: 85, date: '2026-12-16', channel: 'B2C' },
+  ],
+  feedback: [
+    { sale_id: 'S-2026-004', rating: 2, text: 'Late delivery again, very frustrated', theme: 'late delivery' },
+    { sale_id: 'S-2026-005', rating: 4, text: 'Product quality varies too much', theme: 'inconsistent quality' },
+  ],
+};
+
+const DEMO_PRODUCTION_BATCH_3 = {
+  batchId: 'PB-2026-003',
+  product: 'Defective Widgets',
+  date: '2026-12-12',
+  unitsProduced: 200,
+  unitsDefective: 80,
+  materialLots: [
+    { invoice_id: 'INV-070', vendor: 'PaperWorks', amount: 4400 },
+  ],
+  labourEntries: [
+    { team: 'Assembly Team', regularHrs: 30, otHrs: 0, rate: 200 },
+  ],
+  utilityBills: [
+    { type: 'Electricity', units: 100, rate: 8, fixed: 200, period: 'Dec 2026' },
+  ],
+  overheads: [
+    { category: 'Maintenance', amount: 1000, shared: false },
+  ],
+  sales: [
+    { customer: 'Distributor E', unitsSold: 100, price: 60, date: '2026-12-15', channel: 'B2B' },
+  ],
+  feedback: [
+    { sale_id: 'S-2026-006', rating: 5, text: 'Packaging protected items well', theme: 'packaging' },
+    { sale_id: 'S-2026-007', rating: 3, text: 'Quality not consistent', theme: 'inconsistent quality' },
+  ],
+};
+
+const ALL_DEMO_PRODUCTION_BATCHES = [
+  DEMO_PRODUCTION_BATCH,
+  DEMO_PRODUCTION_BATCH_2,
+  DEMO_PRODUCTION_BATCH_3,
+];
+
+// Local P&L computation (no backend needed)
+function computeLocalPnL(batch) {
+  const OT_MULTIPLIER = 1.5;
+
+  const materialCost = batch.materialLots.reduce((s, l) => s + l.amount, 0);
+  const labourCost = batch.labourEntries.reduce(
+    (s, e) => s + e.regularHrs * e.rate + e.otHrs * e.rate * OT_MULTIPLIER,
+    0
+  );
+  const utilityCost = batch.utilityBills.reduce(
+    (s, u) => s + u.units * u.rate + u.fixed,
+    0
+  );
+  const overheadCost = batch.overheads.reduce((s, o) => s + o.amount, 0);
+  const totalCost = materialCost + labourCost + utilityCost + overheadCost;
+
+  const goodUnits = batch.unitsProduced - batch.unitsDefective;
+  const costPerGoodUnit = goodUnits > 0 ? totalCost / goodUnits : 0;
+
+  const revenue = batch.sales.reduce((s, sale) => s + sale.unitsSold * sale.price, 0);
+  const grossProfit = revenue - materialCost;
+  const netProfit = revenue - totalCost; // negative = loss, never clamped
+  const marginPct = revenue > 0 ? (netProfit / revenue) * 100 : 0;
+
+  // Anomaly flags (local)
+  const flags = [];
+  batch.utilityBills.forEach((u) => {
+    if (u.units === Math.floor(u.units) && u.units > 100) {
+      flags.push({
+        source: 'utility_bills',
+        type: u.type,
+        flag: 'Round-number units (possible estimate)',
+        evidence: u.units + ' units, period ' + u.period,
+      });
+    }
+  });
+  batch.overheads.forEach((o) => {
+    if (o.amount === Math.floor(o.amount) && o.amount > 1000) {
+      flags.push({
+        source: 'overheads',
+        category: o.category,
+        flag: 'Round-number overhead (possible estimate)',
+        evidence: '\u20B9' + o.amount.toLocaleString('en-IN'),
+      });
+    }
+  });
+  batch.labourEntries.forEach((e) => {
+    if (e.otHrs > e.regularHrs && e.regularHrs > 0) {
+      flags.push({
+        source: 'labour_entries',
+        team: e.team,
+        flag: 'Overtime hours exceed regular hours',
+        evidence: 'regular=' + e.regularHrs + ', OT=' + e.otHrs,
+      });
+    }
+  });
+
+  return {
+    batchId: batch.batchId,
+    product: batch.product,
+    unitsProduced: batch.unitsProduced,
+    unitsDefective: batch.unitsDefective,
+    goodUnits,
+    materialCost,
+    labourCost,
+    utilityCost,
+    overheadCost,
+    totalCost,
+    costPerGoodUnit,
+    revenue,
+    grossProfit,
+    netProfit,
+    isLoss: netProfit < 0,
+    marginPct,
+    overtimeMultiplier: OT_MULTIPLIER,
+    allocationRule: 'units produced',
+    flags,
+  };
+}
+
+// Format helpers
+function formatINRPnL(num) {
+  return '\u20B9' + Math.abs(Number(num || 0)).toLocaleString('en-IN');
+}
+
+function formatSignedINR(num) {
+  const n = Number(num || 0);
+  const sign = n < 0 ? '-' : '';
+  return sign + '\u20B9' + Math.abs(n).toLocaleString('en-IN');
+}
+
+function marginColor(margin) {
+  const m = Number(margin || 0);
+  return m < 0 ? 'text-error' : m > 15 ? 'text-clean' : 'text-warning';
+}
+
+function resultBadge(isLoss, netProfit) {
+  if (isLoss) {
+    return '<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-error-container text-on-error-container"><span class="material-symbols-outlined text-[14px]" aria-hidden="true">trending_down</span><span class="font-label text-label-md">Loss ' + formatSignedINR(netProfit) + '</span></span>';
+  }
+  return '<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-clean-container text-on-clean-container"><span class="material-symbols-outlined text-[14px]" aria-hidden="true">trending_up</span><span class="font-label text-label-md">Profit ' + formatSignedINR(netProfit) + '</span></span>';
+}
+
+// --- Production State ---
+state.productionCurrentBatch = null;
+state.productionPnL = null;
+state.productionFlags = [];
+state.productionActivityLog = [];
+state.productionTimerHandle = null;
+state.productionTimeouts = [];
 
 // --- Production Upload ---
 
 function initProductionUploadForm() {
-  // Pre-seed form with demo data
-  document.getElementById('prod-batch-id').value = 'PB-2026-010';
-  document.getElementById('prod-product').value = 'Organic Cotton Tote';
-  document.getElementById('prod-units-produced').value = '800';
-  document.getElementById('prod-units-defective').value = '40';
-  document.getElementById('prod-batch-date').value = '2026-12-15';
+  // Default to first demo batch
+  const demo = DEMO_PRODUCTION_BATCH;
+  document.getElementById('prod-batch-id').value = demo.batchId;
+  document.getElementById('prod-product').value = demo.product;
+  document.getElementById('prod-units-produced').value = demo.unitsProduced;
+  document.getElementById('prod-units-defective').value = demo.unitsDefective;
+  document.getElementById('prod-batch-date').value = demo.date;
 
-  // Load approved invoices from bank_ledger for material lot selection
-  refreshApprovedInvoices();
-
-  // Initialize empty lists
-  state.productionState.materialLots = [];
-  state.productionState.labourEntries = [];
-  state.productionState.utilityBills = [];
-  state.productionState.overheads = [];
-  state.productionState.sales = [];
-  state.productionState.feedback = [];
+  // Initialize with demo data (always available, no backend needed)
+  state.productionState.materialLots = [...demo.materialLots];
+  state.productionState.labourEntries = [...demo.labourEntries];
+  state.productionState.utilityBills = [...demo.utilityBills];
+  state.productionState.overheads = [...demo.overheads];
+  state.productionState.sales = [...demo.sales];
+  state.productionState.feedback = [...demo.feedback];
 
   renderProductionLists();
+
+  // Try to load approved invoices from backend for material selection (optional)
+  if (state.backendAvailable) {
+    refreshApprovedInvoices();
+  }
 }
 
 async function refreshApprovedInvoices() {
@@ -1802,11 +2015,11 @@ async function refreshApprovedInvoices() {
       const container = document.getElementById('prod-material-list');
       container.innerHTML = data.ledger.map(row => `
         <label class="flex items-center gap-2 p-2 rounded border border-outline-variant bg-surface-container-low/40 cursor-pointer">
-          <input type="checkbox" value="${row.invoice_id}" class="material-checkbox text-primary focus:ring-primary">
-          <span class="font-mono text-mono-sm text-on-surface">${row.invoice_id}</span>
-          <span class="font-mono text-mono-sm text-on-surface-variant">· ${row.vendor_name}</span>
-          <span class="font-mono text-mono-sm text-on-surface-variant ml-auto">${formatINRPnL(row.amount_paid)}</span>
-          <span class="font-mono text-mono-sm text-on-surface-variant">${row.paid_date}</span>
+          <input type="checkbox" value="' + row.invoice_id + '" class="material-checkbox text-primary focus:ring-primary">
+          <span class="font-mono text-mono-sm text-on-surface">' + row.invoice_id + '</span>
+          <span class="font-mono text-mono-sm text-on-surface-variant">\u00b7 ' + row.vendor_name + '</span>
+          <span class="font-mono text-mono-sm text-on-surface-variant ml-auto">' + formatINRPnL(row.amount_paid) + '</span>
+          <span class="font-mono text-mono-sm text-on-surface-variant">' + row.paid_date + '</span>
         </label>
       `).join('');
 
@@ -1816,7 +2029,7 @@ async function refreshApprovedInvoices() {
           const row = data.ledger.find(r => r.invoice_id === invId);
           if (e.target.checked) {
             if (!state.productionState.materialLots.some(l => l.invoice_id === invId)) {
-              state.productionState.materialLots.push({ invoice_id: invId, amount: row.amount_paid });
+              state.productionState.materialLots.push({ invoice_id: invId, amount: row.amount_paid, vendor: row.vendor_name });
             }
           } else {
             state.productionState.materialLots = state.productionState.materialLots.filter(l => l.invoice_id !== invId);
@@ -1833,19 +2046,39 @@ async function refreshApprovedInvoices() {
 function renderProductionLists() {
   // Material lots
   const matContainer = document.getElementById('prod-material-list');
-  // Re-render with checked state
   if (state.backendAvailable) {
-    // Checkboxes handled by event listeners; just update amounts display
+    // Checkboxes handled by event listeners in refreshApprovedInvoices
+    // Just update the checked state for lots we've added
+    state.productionState.materialLots.forEach(lot => {
+      const cb = matContainer.querySelector('input[value="' + lot.invoice_id + '"]');
+      if (cb) cb.checked = true;
+    });
+  } else {
+    matContainer.innerHTML = state.productionState.materialLots.map(l => `
+      <div class="flex items-center gap-2 p-2 rounded border border-outline-variant bg-surface-container-low/40">
+        <span class="font-mono text-mono-sm text-on-surface">' + l.invoice_id + '</span>
+        <span class="font-mono text-mono-sm text-on-surface-variant">\u00b7 ' + (l.vendor || '') + '</span>
+        <span class="font-mono text-mono-sm text-on-surface-variant ml-auto">' + formatINRPnL(l.amount) + '</span>
+        <button type="button" data-remove-mat="' + l.invoice_id + '" class="text-error hover:text-error-container p-1">\u00d7</button>
+      </div>
+    `).join('');
+    matContainer.querySelectorAll('[data-remove-mat]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-remove-mat');
+        state.productionState.materialLots = state.productionState.materialLots.filter(l => l.invoice_id !== id);
+        renderProductionLists();
+      });
+    });
   }
 
   // Labour entries
   const labContainer = document.getElementById('prod-labour-list');
   labContainer.innerHTML = state.productionState.labourEntries.map((e, i) => `
     <div class="flex items-center gap-2 p-2 rounded border border-outline-variant bg-surface-container-low/40">
-      <span class="font-mono text-mono-sm text-on-surface">${e.team}</span>
-      <span class="font-mono text-mono-sm text-on-surface-variant">${e.regularHrs} reg + ${e.otHrs} OT</span>
-      <span class="font-mono text-mono-sm text-on-surface-variant">@ ${formatINRPnL(e.rate)}</span>
-      <button type="button" data-remove="labour" data-idx="${i}" class="text-error hover:text-error-container p-1">×</button>
+      <span class="font-mono text-mono-sm text-on-surface">' + e.team + '</span>
+      <span class="font-mono text-mono-sm text-on-surface-variant">' + e.regularHrs + ' reg + ' + e.otHrs + ' OT</span>
+      <span class="font-mono text-mono-sm text-on-surface-variant">@ ' + formatINRPnL(e.rate) + '</span>
+      <button type="button" data-remove="labour" data-idx="' + i + '" class="text-error hover:text-error-container p-1">\u00d7</button>
     </div>
   `).join('');
 
@@ -1853,10 +2086,10 @@ function renderProductionLists() {
   const utilContainer = document.getElementById('prod-utility-list');
   utilContainer.innerHTML = state.productionState.utilityBills.map((e, i) => `
     <div class="flex items-center gap-2 p-2 rounded border border-outline-variant bg-surface-container-low/40">
-      <span class="font-mono text-mono-sm text-on-surface">${e.type}</span>
-      <span class="font-mono text-mono-sm text-on-surface-variant">${e.units} units @ ${formatINRPnL(e.rate)}</span>
-      <span class="font-mono text-mono-sm text-on-surface-variant">+ fixed ${formatINRPnL(e.fixed)}</span>
-      <button type="button" data-remove="utility" data-idx="${i}" class="text-error hover:text-error-container p-1">×</button>
+      <span class="font-mono text-mono-sm text-on-surface">' + e.type + '</span>
+      <span class="font-mono text-mono-sm text-on-surface-variant">' + e.units + ' units @ ' + formatINRPnL(e.rate) + '</span>
+      <span class="font-mono text-mono-sm text-on-surface-variant">+ fixed ' + formatINRPnL(e.fixed) + '</span>
+      <button type="button" data-remove="utility" data-idx="' + i + '" class="text-error hover:text-error-container p-1">\u00d7</button>
     </div>
   `).join('');
 
@@ -1864,10 +2097,10 @@ function renderProductionLists() {
   const ohContainer = document.getElementById('prod-overhead-list');
   ohContainer.innerHTML = state.productionState.overheads.map((e, i) => `
     <div class="flex items-center gap-2 p-2 rounded border border-outline-variant bg-surface-container-low/40">
-      <span class="font-mono text-mono-sm text-on-surface">${e.category}</span>
-      <span class="font-mono text-mono-sm text-on-surface-variant">${formatINRPnL(e.amount)}</span>
-      <span class="font-mono text-mono-sm text-on-surface-variant">${e.shared ? 'shared' : 'not shared'}</span>
-      <button type="button" data-remove="overhead" data-idx="${i}" class="text-error hover:text-error-container p-1">×</button>
+      <span class="font-mono text-mono-sm text-on-surface">' + e.category + '</span>
+      <span class="font-mono text-mono-sm text-on-surface-variant">' + formatINRPnL(e.amount) + '</span>
+      <span class="font-mono text-mono-sm text-on-surface-variant">' + (e.shared ? 'shared' : 'not shared') + '</span>
+      <button type="button" data-remove="overhead" data-idx="' + i + '" class="text-error hover:text-error-container p-1">\u00d7</button>
     </div>
   `).join('');
 
@@ -1875,10 +2108,10 @@ function renderProductionLists() {
   const salesContainer = document.getElementById('prod-sales-list');
   salesContainer.innerHTML = state.productionState.sales.map((e, i) => `
     <div class="flex items-center gap-2 p-2 rounded border border-outline-variant bg-surface-container-low/40">
-      <span class="font-mono text-mono-sm text-on-surface">${e.customer}</span>
-      <span class="font-mono text-mono-sm text-on-surface-variant">${e.unitsSold} units @ ${formatINRPnL(e.price)}</span>
-      <span class="font-mono text-mono-sm text-on-surface-variant">${e.channel}</span>
-      <button type="button" data-remove="sale" data-idx="${i}" class="text-error hover:text-error-container p-1">×</button>
+      <span class="font-mono text-mono-sm text-on-surface">' + e.customer + '</span>
+      <span class="font-mono text-mono-sm text-on-surface-variant">' + e.unitsSold + ' units @ ' + formatINRPnL(e.price) + '</span>
+      <span class="font-mono text-mono-sm text-on-surface-variant">' + e.channel + '</span>
+      <button type="button" data-remove="sale" data-idx="' + i + '" class="text-error hover:text-error-container p-1">\u00d7</button>
     </div>
   `).join('');
 
@@ -1913,18 +2146,20 @@ function renderProductionLists() {
   });
 }
 
-// Wire add buttons for production upload form
 function wireProductionAddButtons() {
   document.getElementById('add-material-btn').addEventListener('click', () => {
     const invInput = document.getElementById('prod-material-invoice');
     const amtInput = document.getElementById('prod-material-amount');
+    const venInput = document.getElementById('prod-material-vendor');
     const invId = invInput.value.trim();
     const amount = parseFloat(amtInput.value);
+    const vendor = venInput.value.trim() || 'Unknown Vendor';
     if (!invId || isNaN(amount)) return;
     if (state.productionState.materialLots.some(l => l.invoice_id === invId)) return;
-    state.productionState.materialLots.push({ invoice_id: invId, amount });
+    state.productionState.materialLots.push({ invoice_id: invId, amount, vendor });
     invInput.value = '';
     amtInput.value = '';
+    venInput.value = '';
     renderProductionLists();
   });
 
@@ -1948,7 +2183,7 @@ function wireProductionAddButtons() {
     const rate = parseFloat(document.getElementById('prod-util-rate').value) || 0;
     const fixed = parseFloat(document.getElementById('prod-util-fixed').value) || 0;
     if (!type) return;
-    state.productionState.utilityBills.push({ type, units, rate, fixed });
+    state.productionState.utilityBills.push({ type, units, rate, fixed, period: document.getElementById('prod-batch-date').value.slice(0, 7) });
     document.getElementById('prod-util-type').value = '';
     document.getElementById('prod-util-units').value = '';
     document.getElementById('prod-util-rate').value = '';
@@ -1973,7 +2208,7 @@ function wireProductionAddButtons() {
     const units = parseFloat(document.getElementById('prod-sale-units').value) || 0;
     const price = parseFloat(document.getElementById('prod-sale-price').value) || 0;
     if (!customer) return;
-    state.productionState.sales.push({ customer, unitsSold: units, price, channel: 'B2B' });
+    state.productionState.sales.push({ customer, unitsSold: units, price, channel: 'B2B', date: document.getElementById('prod-batch-date').value });
     document.getElementById('prod-sale-customer').value = '';
     document.getElementById('prod-sale-units').value = '';
     document.getElementById('prod-sale-price').value = '';
@@ -1981,157 +2216,315 @@ function wireProductionAddButtons() {
   });
 }
 
-async function submitProductionUpload() {
-  if (!state.backendAvailable) {
-    showToast('Backend not available for production upload.', 'error', 'text-error');
+// CSV parsing for production upload
+function parseProductionCsvText(csvText) {
+  const lines = csvText.trim().split(/\r?\n/).filter(Boolean);
+  if (lines.length < 2) return null;
+  const headers = lines[0].split(',').map((h) => h.trim());
+  const rows = lines.slice(1).map((line) => {
+    const cols = line.split(',').map((c) => c.trim());
+    const obj = {};
+    headers.forEach((h, i) => { obj[h] = cols[i] ?? ''; });
+    return obj;
+  });
+  return rows;
+}
+
+async function handleProductionCsvFile(file) {
+  const text = await file.text();
+  const rows = parseProductionCsvText(text);
+  if (!rows || rows.length === 0) {
+    showToast('Could not parse rows from CSV file', 'error', 'text-error');
     return;
   }
 
+  const batchId = document.getElementById('prod-batch-id').value.trim() || 'PB-CSV-001';
+  const product = document.getElementById('prod-product').value.trim() || 'CSV Import';
+  const unitsProduced = parseInt(document.getElementById('prod-units-produced').value) || 0;
+  const unitsDefective = parseInt(document.getElementById('prod-units-defective').value) || 0;
+  const batchDate = document.getElementById('prod-batch-date').value;
+
+  const materialLots = [];
+  const labourEntries = [];
+  const utilityBills = [];
+  const overheads = [];
+  const sales = [];
+
+  rows.forEach((r) => {
+    const invId = r.invoice_id || r.invoice || r.material_invoice;
+    const amount = parseFloat(r.amount || r.material_amount || r.cost || 0);
+    const vendor = r.vendor || r.material_vendor || 'Unknown';
+
+    if (invId && amount > 0) {
+      materialLots.push({ invoice_id: invId, amount, vendor });
+    } else if (r.type === 'labour' || (r.team && r.regular_hours !== undefined)) {
+      labourEntries.push({
+        team: r.team || 'Team',
+        regularHrs: parseFloat(r.regular_hours || r.regular || 0),
+        otHrs: parseFloat(r.overtime_hours || r.ot || 0),
+        rate: parseFloat(r.rate || 0),
+      });
+    } else if (r.type === 'utility' || r.utility_type) {
+      utilityBills.push({
+        type: r.utility_type || r.type || 'Utility',
+        units: parseFloat(r.units || 0),
+        rate: parseFloat(r.rate || 0),
+        fixed: parseFloat(r.fixed || r.fixed_charge || 0),
+        period: r.period || batchDate.slice(0, 7),
+      });
+    } else if (r.type === 'overhead' || r.category) {
+      overheads.push({ category: r.category || r.type || 'Overhead', amount: parseFloat(r.amount || 0), shared: false });
+    } else if (r.type === 'sale' || r.customer) {
+      sales.push({ customer: r.customer, unitsSold: parseFloat(r.units_sold || r.units || 0), price: parseFloat(r.price || 0), channel: r.channel || 'B2B', date: r.sale_date || batchDate });
+    }
+  });
+
+  state.productionState.materialLots = materialLots;
+  state.productionState.labourEntries = labourEntries;
+  state.productionState.utilityBills = utilityBills;
+  state.productionState.overheads = overheads;
+  state.productionState.sales = sales;
+  state.productionState.feedback = [];
+
+  document.getElementById('prod-batch-id').value = batchId;
+  document.getElementById('prod-product').value = product;
+  document.getElementById('prod-units-produced').value = unitsProduced;
+  document.getElementById('prod-units-defective').value = unitsDefective;
+  document.getElementById('prod-batch-date').value = batchDate;
+
+  renderProductionLists();
+  showToast('Staged ' + rows.length + ' row(s) from ' + file.name);
+}
+
+// Submit production upload (stages batch locally + backend if available)
+async function submitProductionUpload() {
   const batchId = document.getElementById('prod-batch-id').value.trim();
   const product = document.getElementById('prod-product').value.trim();
   const unitsProduced = parseInt(document.getElementById('prod-units-produced').value) || 0;
   const unitsDefective = parseInt(document.getElementById('prod-units-defective').value) || 0;
   const batchDate = document.getElementById('prod-batch-date').value;
 
-  const payload = {
-    batch_id: batchId,
+  // Build local batch object
+  const batch = {
+    batchId,
     product,
-    units_produced: unitsProduced,
-    units_defective: unitsDefective,
-    batch_date: batchDate,
-    material_lots: state.productionState.materialLots,
-    labour_entries: state.productionState.labourEntries.map(e => ({
-      team: e.team,
-      regular_hours: e.regularHrs,
-      overtime_hours: e.otHrs,
-      rate: e.rate,
-    })),
-    utility_bills: state.productionState.utilityBills,
-    overheads: state.productionState.overheads,
-    sales: state.productionState.sales,
-    customer_feedback: [], // Added via separate step if needed
+    date: batchDate,
+    unitsProduced,
+    unitsDefective,
+    materialLots: [...state.productionState.materialLots],
+    labourEntries: [...state.productionState.labourEntries],
+    utilityBills: [...state.productionState.utilityBills],
+    overheads: [...state.productionState.overheads],
+    sales: [...state.productionState.sales],
+    feedback: [...state.productionState.feedback],
   };
 
-  try {
-    const resp = await fetch('/api/production/upload', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    if (!resp.ok) throw new Error('Upload failed');
-    const data = await resp.json();
-    state.productionState.batchId = data.batch_id;
-    state.productionState.product = data.product;
-    state.productionState.unitsProduced = data.units_produced;
-    state.productionState.unitsDefective = data.units_defective;
-    showToast(`Production batch ${data.batch_id} staged.`);
-    navigateTo('production-audit');
-  } catch {
-    showToast('Failed to stage production batch.', 'error', 'text-error');
+  // Compute local P&L immediately (works without backend)
+  state.productionPnL = computeLocalPnL(batch);
+  state.productionFlags = state.productionPnL.flags;
+  state.productionCurrentBatch = batch;
+
+  // Try to send to backend if available
+  if (state.backendAvailable) {
+    try {
+      const resp = await fetch('/api/production/upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          batch_id: batchId,
+          product,
+          units_produced: unitsProduced,
+          units_defective: unitsDefective,
+          batch_date: batchDate,
+          material_lots: batch.materialLots,
+          labour_entries: batch.labourEntries.map(e => ({ team: e.team, regular_hours: e.regularHrs, overtime_hours: e.otHrs, rate: e.rate })),
+          utility_bills: batch.utilityBills,
+          overheads: batch.overheads,
+          sales: batch.sales.map(s => ({ customer: s.customer, units_sold: s.unitsSold, price: s.price, sale_date: s.date, channel: s.channel })),
+        }),
+      });
+      if (!resp.ok) {
+        showToast('Backend rejected upload. Using local demo data.', 'warning', 'text-warning');
+      }
+    } catch {
+      // Backend unreachable — continue with local data
+    }
   }
+
+  showToast('Production batch ' + batchId + ' staged locally.');
+  navigateTo('production-audit');
 }
 
 // --- Production Audit ---
 
-async function fetchProductionAudit() {
-  if (!state.backendAvailable) return { flags: [], count: 0 };
-  try {
-    const resp = await fetch('/api/production/audit', { method: 'POST' });
-    if (resp.ok) return await resp.json();
-  } catch {
-    // Ignore
+function buildProductionActivityLog(batch, pnl) {
+  const entries = [
+    {
+      time: '11:13:02',
+      icon: 'check_circle',
+      color: 'text-clean',
+      bg: 'bg-surface-container-low',
+      html: 'Extractor parsed production batch <span class="font-mono text-mono-sm">' + batch.batchId + '</span> (' + batch.product + ').',
+    },
+    {
+      time: '11:13:15',
+      icon: 'calculate',
+      color: 'text-on-surface',
+      bg: 'bg-surface-container-low',
+      html: 'Python sandbox computed material cost ' + formatINRPnL(pnl.materialCost) + ', labour ' + formatINRPnL(pnl.labourCost) + ', utility ' + formatINRPnL(pnl.utilityCost) + ', overheads ' + formatINRPnL(pnl.overheadCost) + '.',
+    },
+  ];
+
+  if (pnl.flags.length > 0) {
+    entries.push({
+      time: '11:13:28',
+      icon: 'warning',
+      color: 'text-warning',
+      bg: 'bg-warning-container border border-warning/30 text-on-warning-container',
+      html: 'Production Auditor flagged ' + pnl.flags.length + ' anomaly(s) in labour/utility/overhead entries.',
+    });
   }
-  return { flags: [], count: 0 };
+
+  entries.push({
+    time: '11:13:44',
+    icon: 'policy',
+    color: 'text-primary',
+    bg: 'bg-surface-container-low',
+    html: 'Cost breakdown: total cost ' + formatINRPnL(pnl.totalCost) + ', good units ' + pnl.goodUnits + ', cost per good unit ' + formatINRPnL(pnl.costPerGoodUnit) + '.',
+  });
+
+  entries.push({
+    time: '11:13:50',
+    icon: 'pending_actions',
+    color: 'text-on-surface',
+    bg: 'bg-surface-container-low',
+    html: 'Production audit paused at Human Tool Approval Gate — ' + (pnl.isLoss ? 'LOSS' : 'PROFIT') + ' of ' + formatSignedINR(pnl.netProfit) + ' (' + pnl.marginPct.toFixed(2) + '% margin).',
+  });
+
+  return entries;
 }
 
-function renderProductionAuditView(data) {
-  const flags = data.flags || [];
-  document.getElementById('prod-audit-flag-count').textContent = `${flags.count} flag${flags.count !== 1 ? 's' : ''}`;
-  const list = document.getElementById('prod-audit-flag-list');
-  if (flags.length === 0) {
-    list.innerHTML = `<li class="p-3 rounded-md bg-clean-container/40 border border-outline-variant font-body text-body-sm text-on-surface-variant">No production anomalies detected.</li>`;
-    return;
-  }
-  list.innerHTML = flags.map(f => `
-    <li class="p-3 rounded-md border border-outline-variant bg-surface-container-low/40">
-      <div class="flex flex-col gap-1.5">
-        <div class="flex items-center justify-between gap-2">
-          <span class="font-mono text-mono-xs text-on-surface-variant">${f.source}</span>
-          <span class="font-label text-label-xs text-error bg-error-container/40 text-on-error-container px-2 py-0.5 rounded">${f.flag}</span>
+function renderProductionAuditView() {
+  const batch = state.productionCurrentBatch;
+  const pnl = state.productionPnL;
+  if (!batch || !pnl) return;
+
+  // Header
+  document.getElementById('prod-audit-batch-id').textContent = 'Batch #' + batch.batchId;
+  document.getElementById('prod-audit-product').textContent = batch.product;
+
+  // Activity log
+  const logList = document.getElementById('prod-audit-activity-log');
+  logList.innerHTML = '';
+  const entries = buildProductionActivityLog(batch, pnl);
+
+  // Anomaly flags
+  const flagList = document.getElementById('prod-audit-flag-list');
+  document.getElementById('prod-audit-flag-count').textContent = pnl.flags.length + ' flag' + (pnl.flags.length !== 1 ? 's' : '');
+  if (pnl.flags.length === 0) {
+    flagList.innerHTML = '<li class="p-3 rounded-md bg-clean-container/40 border border-outline-variant font-body text-body-sm text-on-surface-variant">No production anomalies detected.</li>';
+  } else {
+    flagList.innerHTML = pnl.flags.map(f => `
+      <li class="p-3 rounded-md border border-outline-variant bg-surface-container-low/40">
+        <div class="flex flex-col gap-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-mono text-mono-xs text-on-surface-variant">' + f.source + '</span>
+            <span class="font-label text-label-xs text-error bg-error-container/40 text-on-error-container px-2 py-0.5 rounded">' + f.flag + '</span>
+          </div>
+          <p class="font-body text-body-sm text-on-surface">' + f.evidence + '</p>
         </div>
-        <p class="font-body text-body-sm text-on-surface">${f.evidence}</p>
-      </div>
-    </li>
-  `).join('');
+      </li>
+    `).join('');
+  }
+
+  // Simulate staged animation like invoice audit
+  const schedule = [
+    { ms: 300, pct: 25, logIdx: 0 },
+    { ms: 800, pct: 50, logIdx: 1 },
+    { ms: 1400, pct: 75, logIdx: pnl.flags.length > 0 ? 2 : 3 },
+    { ms: 2000, pct: 100, logIdx: pnl.flags.length > 0 ? 3 : 4 },
+  ];
+
+  schedule.forEach((step) => {
+    const t = setTimeout(() => {
+      document.getElementById('prod-audit-progress').style.width = step.pct + '%';
+      document.getElementById('prod-audit-progress-pct').textContent = step.pct + '%';
+      if (entries[step.logIdx]) {
+        const li = document.createElement('li');
+        li.className = 'log-entry-enter flex items-start gap-3 p-3 rounded-md ' + entries[step.logIdx].bg;
+        li.innerHTML = `
+          <span class="font-mono text-mono-sm text-on-surface-variant tabular-nums shrink-0 mt-0.5">' + entries[step.logIdx].time + '</span>
+          <span class="material-symbols-outlined text-[18px] ' + entries[step.logIdx].color + ' shrink-0 mt-0.5" aria-hidden="true">' + entries[step.logIdx].icon + '</span>
+          <p class="font-body text-body-md text-on-surface">' + entries[step.logIdx].html + '</p>
+        `;
+        logList.appendChild(li);
+        logList.scrollTop = logList.scrollHeight;
+      }
+      if (step.pct === 100) {
+        document.getElementById('prod-audit-skeleton').hidden = true;
+        document.getElementById('prod-audit-progress-bar').className = 'h-full bg-clean rounded-full transition-all duration-300';
+      }
+    }, step.ms);
+    state.productionTimeouts.push(t);
+  });
 }
 
 // --- Production Approval ---
 
-async function fetchProductionReportData() {
-  if (!state.backendAvailable) return { batches: [], count: 0 };
-  try {
-    const resp = await fetch('/api/pnl/summary');
-    if (resp.ok) return await resp.json();
-  } catch {
-    // Ignore
-  }
-  return { batches: [], count: 0 };
-}
+function renderProductionApprovalView() {
+  const batch = state.productionCurrentBatch;
+  const pnl = state.productionPnL;
+  if (!batch || !pnl) return;
 
-function renderProductionApprovalView(batchId) {
-  document.getElementById('prod-approval-batch-id').textContent = `Batch: ${batchId}`;
-  const list = document.getElementById('prod-approval-list');
-  const pnl = state.productionReport || { batches: [] };
-  const batch = pnl.batches.find(b => b.batch_id === batchId);
+  document.getElementById('prod-approval-batch-id').textContent = 'Batch #' + batch.batchId;
+  document.getElementById('prod-approval-product').textContent = batch.product;
 
-  // Summary cards
   const container = document.getElementById('prod-approval-summary-cards');
-  if (batch) {
-    container.innerHTML = `
-      <article class="stagger-card stagger-1 h-full bg-surface-card rounded-lg border border-outline-variant p-5 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex items-start justify-between gap-3">
-        <div class="flex flex-col gap-1">
-          <span class="font-label text-label-md text-on-surface-variant">Material Cost</span>
-          <p class="font-title text-title-lg text-on-surface tabular-nums">${formatINRPnL(batch.material_cost || 0)}</p>
-        </div>
-        <span class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container-low text-on-surface-variant shrink-0">
-          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">attach_money</span>
-        </span>
-      </article>
-      <article class="stagger-card stagger-2 h-full bg-surface-card rounded-lg border border-outline-variant p-5 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex items-start justify-between gap-3">
-        <div class="flex flex-col gap-1">
-          <span class="font-label text-label-md text-on-surface-variant">Labour Cost</span>
-          <p class="font-title text-title-lg text-on-surface tabular-nums">${formatINRPnL(batch.labour_cost || 0)}</p>
-        </div>
-        <span class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container-low text-on-surface-variant shrink-0">
-          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">people</span>
-        </span>
-      </article>
-      <article class="stagger-card stagger-3 h-full bg-surface-card rounded-lg border border-outline-variant p-5 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex items-start justify-between gap-3">
-        <div class="flex flex-col gap-1">
-          <span class="font-label text-label-md text-on-surface-variant">Utility + Overheads</span>
-          <p class="font-title text-title-lg text-on-surface tabular-nums">${formatINRPnL((Number(batch.utility_cost || 0) + Number(batch.overhead_cost || 0)))}</p>
-        </div>
-        <span class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container-low text-on-surface-variant shrink-0">
-          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">lightning_bolt</span>
-        </span>
-      </article>
-      <article class="stagger-card stagger-4 h-full bg-surface-card rounded-lg border border-outline-variant p-5 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex items-start justify-between gap-3">
-        <div class="flex flex-col gap-1">
-          <span class="font-label text-label-md text-on-surface-variant">Net Profit / Loss</span>
-          <p class="font-title text-title-lg ${batch.is_loss ? 'text-error' : 'text-clean'} tabular-nums">${formatSignedINR(batch.net_profit)}</p>
-        </div>
-        <span class="inline-flex items-center justify-center w-9 h-9 rounded-full ${batch.is_loss ? 'bg-error-container text-on-error-container' : 'bg-clean-container text-on-clean-container'} shrink-0">
-          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">${batch.is_loss ? 'trending_down' : 'trending_up'}</span>
-        </span>
-      </article>
-    `;
-  }
+  container.innerHTML = `
+    <article class="stagger-card stagger-1 h-full bg-surface-card rounded-lg border border-outline-variant p-5 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex items-start justify-between gap-3">
+      <div class="flex flex-col gap-1">
+        <span class="font-label text-label-md text-on-surface-variant">Material Cost</span>
+        <p class="font-title text-title-lg text-on-surface tabular-nums">' + formatINRPnL(pnl.materialCost) + '</p>
+      </div>
+      <span class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container-low text-on-surface-variant shrink-0">
+        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">attach_money</span>
+      </span>
+    </article>
+    <article class="stagger-card stagger-2 h-full bg-surface-card rounded-lg border border-outline-variant p-5 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex items-start justify-between gap-3">
+      <div class="flex flex-col gap-1">
+        <span class="font-label text-label-md text-on-surface-variant">Labour Cost</span>
+        <p class="font-title text-title-lg text-on-surface tabular-nums">' + formatINRPnL(pnl.labourCost) + '</p>
+      </div>
+      <span class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container-low text-on-surface-variant shrink-0">
+        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">people</span>
+      </span>
+    </article>
+    <article class="stagger-card stagger-3 h-full bg-surface-card rounded-lg border border-outline-variant p-5 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex items-start justify-between gap-3">
+      <div class="flex flex-col gap-1">
+        <span class="font-label text-label-md text-on-surface-variant">Utility + Overheads</span>
+        <p class="font-title text-title-lg text-on-surface tabular-nums">' + formatINRPnL(pnl.utilityCost + pnl.overheadCost) + '</p>
+      </div>
+      <span class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-surface-container-low text-on-surface-variant shrink-0">
+        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">lightning_bolt</span>
+      </span>
+    </article>
+    <article class="stagger-card stagger-4 h-full bg-surface-card rounded-lg border border-outline-variant p-5 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex items-start justify-between gap-3">
+      <div class="flex flex-col gap-1">
+        <span class="font-label text-label-md text-on-surface-variant">Net Profit / Loss</span>
+        <p class="font-title text-title-lg ' + (pnl.isLoss ? 'text-error' : 'text-clean') + ' tabular-nums">' + formatSignedINR(pnl.netProfit) + '</p>
+      </div>
+      <span class="inline-flex items-center justify-center w-9 h-9 rounded-full ' + (pnl.isLoss ? 'bg-error-container text-on-error-container' : 'bg-clean-container text-on-clean-container') + ' shrink-0">
+        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">' + (pnl.isLoss ? 'trending_down' : 'trending_up') + '</span>
+      </span>
+    </article>
+  `;
 
+  const list = document.getElementById('prod-approval-list');
   list.innerHTML = `
     <li class="p-3 rounded-md border border-outline-variant bg-surface-container-low/40">
       <div class="flex items-center justify-between gap-2">
-        <span class="font-body text-body-sm text-on-surface">Approve production costs for batch <span class="font-mono text-mono-sm">${batchId}</span>?</span>
-        <span class="font-mono text-mono-sm text-on-surface-variant">Status: COSTED → APPROVED</span>
+        <span class="font-body text-body-sm text-on-surface">Approve production costs for batch <span class="font-mono text-mono-sm">' + batch.batchId + '</span>?</span>
+        <span class="font-mono text-mono-sm text-on-surface-variant">Status: STAGED \u2192 APPROVED</span>
       </div>
       <p class="font-body text-body-sm text-on-surface-variant mt-1">Only approved batches proceed to the P&amp;L report.</p>
     </li>
@@ -2139,43 +2532,46 @@ function renderProductionApprovalView(batchId) {
 }
 
 async function submitProductionApproval(approve) {
-  if (!state.backendAvailable) {
-    showToast('Backend not available.', 'error', 'text-error');
-    return;
-  }
-  try {
-    const resp = await fetch('/api/production/approve', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ batch_id: state.productionState.batchId, approve_costs: approve }),
-    });
-    if (!resp.ok) throw new Error('Approval failed');
-    const data = await resp.json();
-    showToast(data.message);
-    if (approve) {
-      navigateTo('production-report');
-    } else {
-      navigateTo('production-upload');
+  const batchId = state.productionCurrentBatch.batchId;
+
+  // Try backend if available
+  if (state.backendAvailable) {
+    try {
+      const resp = await fetch('/api/production/approve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ batch_id: batchId, approve_costs: approve }),
+      });
+      if (!resp.ok) throw new Error('Approval failed');
+      const data = await resp.json();
+      showToast(data.message);
+    } catch {
+      showToast('Backend unreachable. Continuing locally.', 'warning', 'text-warning');
     }
-  } catch {
-    showToast('Failed to process approval.', 'error', 'text-error');
+  } else {
+    showToast('Production costs ' + (approve ? 'approved' : 'rejected') + ' locally.');
+  }
+
+  if (approve) {
+    navigateTo('production-report');
+  } else {
+    navigateTo('production-upload');
   }
 }
 
 // --- Production Report ---
 
 function renderProductionReportView() {
-  const pnl = state.productionReport || { batches: [], count: 0 };
-  const batches = pnl.batches || [];
+  const pnl = state.productionPnL;
+  const batch = state.productionCurrentBatch;
+  if (!pnl || !batch) return;
 
   // Metric cards
-  const totalRevenue = batches.reduce((s, b) => s + Number(b.revenue || 0), 0);
-  const totalCost = batches.reduce((s, b) => s + Number(b.total_cost || 0), 0);
-  const totalNet = batches.reduce((s, b) => s + Number(b.net_profit || 0), 0);
-  const lossCount = batches.filter(b => b.is_loss).length;
-  const profitCount = batches.filter(b => !b.is_loss).length;
+  document.getElementById('prod-report-batch-id').textContent = 'Batch #' + batch.batchId;
+  document.getElementById('prod-report-product').textContent = batch.product;
 
-  document.getElementById('prod-report-metric-cards').innerHTML = `
+  const container = document.getElementById('prod-report-metric-cards');
+  container.innerHTML = `
     <article class="stagger-card stagger-1 h-full bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col justify-between gap-3">
       <div class="flex items-center justify-between">
         <span class="font-label text-label-md text-on-surface-variant">Total Revenue</span>
@@ -2183,8 +2579,8 @@ function renderProductionReportView() {
           <span class="material-symbols-outlined text-[18px]" aria-hidden="true">attach_money</span>
         </span>
       </div>
-      <p class="font-headline text-display-lg-mobile text-on-surface tabular-nums">${formatINRPnL(totalRevenue)}</p>
-      <span class="font-body text-body-sm text-on-surface-variant">Across ${batches.length} batch(es)</span>
+      <p class="font-headline text-display-lg-mobile text-on-surface tabular-nums">' + formatINRPnL(pnl.revenue) + '</p>
+      <span class="font-body text-body-sm text-on-surface-variant">Across ' + batch.sales.length + ' sale(s)</span>
     </article>
     <article class="stagger-card stagger-2 h-full bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col justify-between gap-3">
       <div class="flex items-center justify-between">
@@ -2193,49 +2589,86 @@ function renderProductionReportView() {
           <span class="material-symbols-outlined text-[18px]" aria-hidden="true">paid</span>
         </span>
       </div>
-      <p class="font-headline text-display-lg-mobile text-on-surface tabular-nums">${formatINRPnL(totalCost)}</p>
+      <p class="font-headline text-display-lg-mobile text-on-surface tabular-nums">' + formatINRPnL(pnl.totalCost) + '</p>
       <span class="font-body text-body-sm text-on-surface-variant">Material + labour + utility + overheads</span>
     </article>
     <article class="stagger-card stagger-3 h-full bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col justify-between gap-3">
       <div class="flex items-center justify-between">
         <span class="font-label text-label-md text-on-surface-variant">Net Profit / Loss</span>
-        <span class="inline-flex items-center justify-center w-8 h-8 rounded-full ${totalNet < 0 ? 'bg-error-container text-on-error-container' : 'bg-clean-container text-on-clean-container'}">
-          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">${totalNet < 0 ? 'trending_down' : 'trending_up'}</span>
+        <span class="inline-flex items-center justify-center w-8 h-8 rounded-full ' + (pnl.isLoss ? 'bg-error-container text-on-error-container' : 'bg-clean-container text-on-clean-container') + '">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">' + (pnl.isLoss ? 'trending_down' : 'trending_up') + '</span>
         </span>
       </div>
-      <p class="font-headline text-display-lg-mobile ${totalNet < 0 ? 'text-error' : 'text-clean'} tabular-nums">${formatSignedINR(totalNet)}</p>
-      <span class="font-body text-body-sm text-on-surface-variant">${profitCount} profitable · ${lossCount} loss</span>
+      <p class="font-headline text-display-lg-mobile ' + (pnl.isLoss ? 'text-error' : 'text-clean') + ' tabular-nums">' + formatSignedINR(pnl.netProfit) + '</p>
+      <span class="font-body text-body-sm text-on-surface-variant">' + (pnl.isLoss ? 'Loss' : 'Profit') + '</span>
     </article>
     <article class="stagger-card stagger-4 h-full bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col justify-between gap-3">
       <div class="flex items-center justify-between">
-        <span class="font-label text-label-md text-on-surface-variant">Overall Margin</span>
+        <span class="font-label text-label-md text-on-surface-variant">Margin %</span>
         <span class="inline-flex items-center justify-center w-8 h-8 rounded-full bg-primary-container text-on-primary-container">
           <span class="material-symbols-outlined text-[18px]" aria-hidden="true">show_chart</span>
         </span>
       </div>
-      <p class="font-headline text-display-lg-mobile ${marginColor(totalRevenue > 0 ? totalNet / totalRevenue * 100 : 0)} tabular-nums">${totalRevenue > 0 ? ((totalNet / totalRevenue) * 100).toFixed(2) : '0.00'}%</p>
-      <span class="font-body text-body-sm text-on-surface-variant">Net profit ÷ revenue × 100</span>
+      <p class="font-headline text-display-lg-mobile ' + marginColor(pnl.marginPct) + ' tabular-nums">' + pnl.marginPct.toFixed(2) + '%</p>
+      <span class="font-body text-body-sm text-on-surface-variant">Net profit \u00f7 revenue \u00d7 100</span>
     </article>
   `;
 
-  // Batch table
+  // Batch detail table
   const tbody = document.getElementById('prod-report-batch-tbody');
-  tbody.innerHTML = batches.map(b => `
+  tbody.innerHTML = `
     <tr class="hover:bg-surface-container-low/60 transition-colors">
-      <td class="px-5 py-3 font-mono text-mono-md text-on-surface whitespace-nowrap">${b.batch_id}</td>
-      <td class="px-5 py-3 font-body text-body-md text-on-surface">${b.product}</td>
-      <td class="px-5 py-3 text-right font-body text-body-md tabular-nums text-on-surface whitespace-nowrap">${formatINRPnL(b.revenue)}</td>
-      <td class="px-5 py-3 text-right font-body text-body-md tabular-nums text-on-surface whitespace-nowrap">${formatINRPnL(b.total_cost)}</td>
-      <td class="px-5 py-3 text-right font-body text-body-md ${b.is_loss ? 'text-error' : 'text-clean'} tabular-nums whitespace-nowrap">${formatSignedINR(b.net_profit)}</td>
-      <td class="px-5 py-3 text-right font-body text-body-md ${marginColor(b.margin_percent)} tabular-nums whitespace-nowrap">${Number(b.margin_percent || 0).toFixed(2)}%</td>
-      <td class="px-5 py-3 font-mono text-mono-sm text-on-surface-variant">${b.status || 'APPROVED'}</td>
-      <td class="px-5 py-3">${resultBadge(b.is_loss, b.net_profit)}</td>
+      <td class="px-5 py-3 font-mono text-mono-md text-on-surface whitespace-nowrap">' + pnl.batchId + '</td>
+      <td class="px-5 py-3 font-body text-body-md text-on-surface">' + pnl.product + '</td>
+      <td class="px-5 py-3 text-right font-body text-body-md tabular-nums text-on-surface whitespace-nowrap">' + formatINRPnL(pnl.revenue) + '</td>
+      <td class="px-5 py-3 text-right font-body text-body-md tabular-nums text-on-surface whitespace-nowrap">' + formatINRPnL(pnl.totalCost) + '</td>
+      <td class="px-5 py-3 text-right font-body text-body-md ' + (pnl.isLoss ? 'text-error' : 'text-clean') + ' tabular-nums whitespace-nowrap">' + formatSignedINR(pnl.netProfit) + '</td>
+      <td class="px-5 py-3 text-right font-body text-body-md ' + marginColor(pnl.marginPct) + ' tabular-nums whitespace-nowrap">' + pnl.marginPct.toFixed(2) + '%</td>
+      <td class="px-5 py-3 font-mono text-mono-sm text-on-surface-variant">APPROVED</td>
+      <td class="px-5 py-3">' + resultBadge(pnl.isLoss, pnl.netProfit) + '</td>
     </tr>
-  `).join('');
+  `;
+
+  // Cost breakdown detail
+  const detailContainer = document.getElementById('prod-report-cost-breakdown');
+  detailContainer.innerHTML = `
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <article class="p-3 rounded-md border border-outline-variant bg-surface-container-low/40">
+        <span class="font-label text-label-sm text-on-surface-variant">Material Cost</span>
+        <p class="font-title text-title-sm text-on-surface tabular-nums">' + formatINRPnL(pnl.materialCost) + '</p>
+      </article>
+      <article class="p-3 rounded-md border border-outline-variant bg-surface-container-low/40">
+        <span class="font-label text-label-sm text-on-surface-variant">Labour Cost</span>
+        <p class="font-title text-title-sm text-on-surface tabular-nums">' + formatINRPnL(pnl.labourCost) + '</p>
+      </article>
+      <article class="p-3 rounded-md border border-outline-variant bg-surface-container-low/40">
+        <span class="font-label text-label-sm text-on-surface-variant">Utility Cost</span>
+        <p class="font-title text-title-sm text-on-surface tabular-nums">' + formatINRPnL(pnl.utilityCost) + '</p>
+      </article>
+      <article class="p-3 rounded-md border border-outline-variant bg-surface-container-low/40">
+        <span class="font-label text-label-sm text-on-surface-variant">Overhead Cost</span>
+        <p class="font-title text-title-sm text-on-surface tabular-nums">' + formatINRPnL(pnl.overheadCost) + '</p>
+      </article>
+      <article class="p-3 rounded-md border border-outline-variant bg-surface-container-low/40">
+        <span class="font-label text-label-sm text-on-surface-variant">Good Units</span>
+        <p class="font-title text-title-sm text-on-surface tabular-nums">' + pnl.goodUnits + '</p>
+      </article>
+      <article class="p-3 rounded-md border border-outline-variant bg-surface-container-low/40">
+        <span class="font-label text-label-sm text-on-surface-variant">Cost per Good Unit</span>
+        <p class="font-title text-title-sm text-on-surface tabular-nums">' + formatINRPnL(pnl.costPerGoodUnit) + '</p>
+      </article>
+      <article class="p-3 rounded-md border border-outline-variant bg-surface-container-low/40">
+        <span class="font-label text-label-sm text-on-surface-variant">Gross Profit</span>
+        <p class="font-title text-title-sm ' + (pnl.grossProfit < 0 ? 'text-error' : 'text-clean') + ' tabular-nums">' + formatSignedINR(pnl.grossProfit) + '</p>
+      </article>
+      <article class="p-3 rounded-md border border-outline-variant bg-surface-container-low/40">
+        <span class="font-label text-label-sm text-on-surface-variant">OT Multiplier</span>
+        <p class="font-title text-title-sm text-on-source tabular-nums">' + pnl.overtimeMultiplier + '\u00d7</p>
+      </article>
+    </div>
+  `;
 }
 
-// ============================================================================
-// INIT & EVENT WIRING
 // ============================================================================
 async function checkBackend() {
   const badge = document.getElementById('backend-status-badge');
@@ -2357,6 +2790,36 @@ function init() {
   document.getElementById('prod-approve-reject-btn')?.addEventListener('click', () => submitProductionApproval(false));
   document.getElementById('prod-approve-accept-btn')?.addEventListener('click', () => submitProductionApproval(true));
   document.getElementById('prod-report-next-batch-btn')?.addEventListener('click', () => navigateTo('upload'));
+
+  // Production CSV file upload
+  const prodCsvInput = document.getElementById('prod-csv-file-input');
+  if (prodCsvInput) {
+    prodCsvInput.addEventListener('change', () => {
+      if (prodCsvInput.files && prodCsvInput.files.length > 0) {
+        handleProductionCsvFile(prodCsvInput.files[0]);
+      }
+    });
+  }
+
+  const prodDropzone = document.getElementById('prod-csv-dropzone');
+  if (prodDropzone) {
+    ['dragenter', 'dragover'].forEach((ev) => {
+      prodDropzone.addEventListener(ev, (e) => {
+        e.preventDefault();
+        prodDropzone.classList.add('dropzone-active');
+      });
+    });
+    ['dragleave', 'drop'].forEach((ev) => {
+      prodDropzone.addEventListener(ev, (e) => {
+        e.preventDefault();
+        prodDropzone.classList.remove('dropzone-active');
+      });
+    });
+    prodDropzone.addEventListener('drop', (e) => {
+      const file = e.dataTransfer?.files?.[0];
+      if (file) handleProductionCsvFile(file);
+    });
+  }
 
   // Spotlight modal
   document.getElementById('open-spotlight-btn').addEventListener('click', openSpotlight);

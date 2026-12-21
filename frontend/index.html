@@ -732,6 +732,20 @@ globalThis.tailwind.config = {
           </button>
         </div>
 
+        <!-- CSV Upload Dropzone -->
+        <div class="lg:col-span-12">
+          <label id="prod-csv-dropzone" for="prod-csv-file-input" class="flex flex-col items-center justify-center text-center border-2 border-dashed border-outline-variant hover:border-primary bg-surface-container-low/60 rounded-lg px-6 py-12 cursor-pointer transition-all duration-state-change">
+            <input id="prod-csv-file-input" type="file" accept=".csv" class="sr-only">
+            <span class="inline-flex items-center justify-center w-14 h-14 rounded-full bg-surface-card border border-outline-variant text-primary mb-4 shadow-sm">
+              <span class="material-symbols-outlined text-[28px]" aria-hidden="true">upload_file</span>
+            </span>
+            <span id="prod-csv-dropzone-title" class="font-headline text-headline-md text-on-surface mb-1">Drop production CSV here</span>
+            <span id="prod-csv-dropzone-subtitle" class="font-body text-body-md text-on-surface-variant mb-4">
+              Or click to browse CSV with columns: invoice_id,vendor,amount,type,team,regular_hours,overtime_hours,rate,utility_type,units,fixed_charge,category,customer,units_sold,price,channel,sale_date
+            </span>
+          </label>
+        </div>
+
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <!-- Left: Batch & Material -->
           <div class="lg:col-span-6 flex flex-col gap-6">
