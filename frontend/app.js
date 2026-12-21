@@ -417,16 +417,26 @@ function navigateTo(viewName, opts = {}) {
   if (viewName === 'vendor-memory') renderVendorMemory();
   if (viewName === 'pnl') renderPnLView();
   if (viewName === 'production-upload') {
+    lottieController.mountTo('production-upload');
+    lottieController.playSegment('audit', true);
     initProductionUploadForm();
     wireProductionAddButtons();
   }
   if (viewName === 'production-audit') {
+    lottieController.mountTo('production-audit');
+    lottieController.playSegment('audit', true);
     renderProductionAuditView();
   }
   if (viewName === 'production-approval') {
+    lottieController.mountTo('production-approval');
+    lottieController.playSegment('approval', true);
     renderProductionApprovalView(state.productionState.batchId);
   }
   if (viewName === 'production-report') {
+    lottieController.mountTo('production-report');
+    lottieController.playSegment('report', true);
+    renderProductionReportView();
+  }
     renderProductionReportView();
   }
 
@@ -2190,6 +2200,32 @@ function wireProductionAddButtons() {
   });
 }
 
+// Demo batch loading functions
+function loadDemoProductionBatch(batch) {
+  document.getElementById('prod-batch-id').value = batch.batchId;
+  document.getElementById('prod-product').value = batch.product;
+  document.getElementById('prod-units-produced').value = batch.unitsProduced;
+  document.getElementById('prod-units-defective').value = batch.unitsDefective;
+  document.getElementById('prod-batch-date').value = batch.date;
+  document.getElementById('prod-ot-multiplier').value = '1.5';
+
+  state.productionState.materialLots = [...batch.materialLots];
+  state.productionState.labourEntries = [...batch.labourEntries];
+  state.productionState.utilityBills = [...batch.utilityBills];
+  state.productionState.overheads = [...batch.overheads];
+  state.productionState.sales = [...batch.sales];
+  state.productionState.feedback = [...batch.feedback];
+
+  renderProductionLists();
+
+  // Update status pill
+  const pill = document.getElementById('prod-batch-status-pill');
+  pill.innerHTML = '<span class="material-symbols-outlined text-[14px] text-on-primary-container" aria-hidden="true">check_circle</span>Demo Loaded';
+  pill.className = 'inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary-container text-on-primary-container font-mono text-mono-sm';
+
+  showToast(`Demo batch ${batch.batchId} loaded (${batch.unitsProduced} units, ${batch.materialLots.length} material lots)`);
+}
+
 // CSV parsing for production upload
 function parseProductionCsvText(csvText) {
   const lines = csvText.trim().split(/\r?\n/).filter(Boolean);
@@ -2760,6 +2796,9 @@ function init() {
   }
 
   document.getElementById('run-production-upload-btn')?.addEventListener('click', submitProductionUpload);
+  document.getElementById('load-demo-pb-1-btn')?.addEventListener('click', () => loadDemoProductionBatch(DEMO_PRODUCTION_BATCH));
+  document.getElementById('load-demo-pb-2-btn')?.addEventListener('click', () => loadDemoProductionBatch(DEMO_PRODUCTION_BATCH_2));
+  document.getElementById('load-demo-pb-3-btn')?.addEventListener('click', () => loadDemoProductionBatch(DEMO_PRODUCTION_BATCH_3));
   document.getElementById('run-production-approve-btn')?.addEventListener('click', () => navigateTo('production-approval'));
   document.getElementById('prod-approve-reject-btn')?.addEventListener('click', () => submitProductionApproval(false));
   document.getElementById('prod-approve-accept-btn')?.addEventListener('click', () => submitProductionApproval(true));

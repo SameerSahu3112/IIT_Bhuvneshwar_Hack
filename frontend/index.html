@@ -718,6 +718,9 @@ globalThis.tailwind.config = {
       <!-- =================================================================== -->
       <!-- VIEW 7: PRODUCTION UPLOAD                                            -->
       <!-- =================================================================== -->
+            <!-- =================================================================== -->
+      <!-- VIEW 7: PRODUCTION UPLOAD                                            -->
+      <!-- =================================================================== -->
       <section id="view-production-upload" data-view="production-upload" hidden class="view-enter flex flex-col gap-6">
         <div class="flex flex-wrap items-center justify-between gap-4">
           <div>
@@ -747,13 +750,22 @@ globalThis.tailwind.config = {
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <!-- Left: Batch & Material -->
-          <div class="lg:col-span-6 flex flex-col gap-6">
-            <article class="bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col gap-4">
-              <header class="flex items-center justify-between gap-2">
-                <h2 class="font-headline text-headline-sm text-on-surface">Batch Details</h2>
-                <span class="material-symbols-outlined text-[20px] text-primary" aria-hidden="true">add_circle</span>
-              </header>
+          <!-- Left 7 Columns: Batch & Material -->
+          <div class="lg:col-span-7 flex flex-col gap-6">
+            <div class="bg-surface-card rounded-lg border border-outline-variant p-7 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col gap-6">
+
+              <!-- Batch Details Header -->
+              <div class="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h2 class="font-headline text-headline-md text-on-surface">Batch Details</h2>
+                  <p class="font-body text-body-sm text-on-surface-variant">Configure your production batch parameters.</p>
+                </div>
+                <span id="prod-batch-status-pill" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-container-low border border-outline-variant font-mono text-mono-sm text-on-surface tabular-nums">
+                  <span class="material-symbols-outlined text-[14px] text-on-surface-variant" aria-hidden="true">tag</span>
+                  Draft
+                </span>
+              </div>
+
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div class="flex flex-col gap-2">
                   <label class="font-label text-label-sm text-on-surface-variant">Batch ID</label>
@@ -775,103 +787,135 @@ globalThis.tailwind.config = {
                   <label class="font-label text-label-sm text-on-surface-variant">Batch Date</label>
                   <input id="prod-batch-date" type="date" value="2026-12-15" class="px-3 py-2 rounded border border-outline-variant bg-surface text-on-surface focus:border-primary focus:outline-none">
                 </div>
+                <div class="flex flex-col gap-2">
+                  <label class="font-label text-label-sm text-on-surface-variant">OT Multiplier</label>
+                  <input id="prod-ot-multiplier" type="number" value="1.5" step="0.1" min="1" max="3" class="px-3 py-2 rounded border border-outline-variant bg-surface text-on-surface focus:border-primary focus:outline-none">
+                </div>
               </div>
-            </article>
+            </div>
 
-            <article class="bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col gap-4">
+            <!-- Material Lots Card -->
+            <div class="bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col gap-4">
               <header class="flex items-center justify-between gap-2">
                 <h2 class="font-headline text-headline-sm text-on-surface">Material Lots (Approved Invoices)</h2>
                 <span class="material-symbols-outlined text-[20px] text-primary" aria-hidden="true">folder</span>
               </header>
               <p class="font-body text-body-sm text-on-surface-variant">Select invoices already settled in bank_ledger:</p>
               <div id="prod-material-list" class="flex flex-col gap-2 max-h-48 overflow-y-auto border border-outline-variant rounded p-3 bg-surface">
-                <!-- Populated dynamically from bank_ledger -->
+                <!-- Populated dynamically -->
               </div>
-              <div class="flex items-end gap-2 pt-2">
+              <div class="flex flex-wrap items-end gap-2 pt-2">
                 <input id="prod-material-invoice" type="text" placeholder="Invoice ID (e.g. INV-100)" class="flex-1 px-3 py-2 rounded border border-outline-variant bg-surface text-on-surface focus:border-primary focus:outline-none">
                 <input id="prod-material-vendor" type="text" placeholder="Vendor" class="w-40 px-3 py-2 rounded border border-outline-variant bg-surface text-on-surface focus:border-primary focus:outline-none">
                 <input id="prod-material-amount" type="number" placeholder="Amount" class="w-32 px-3 py-2 rounded border border-outline-variant bg-surface text-on-surface focus:border-primary focus:outline-none">
                 <button id="add-material-btn" type="button" class="px-4 py-2 rounded bg-primary text-on-primary hover:bg-primary-container text-on-primary-container transition-colors cursor-pointer">Add</button>
               </div>
-            </article>
+            </div>
           </div>
 
-          <!-- Right: Labour, Utility, Overheads, Sales, Feedback -->
-          <div class="lg:col-span-6 flex flex-col gap-6">
-            <article class="bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col gap-4">
-              <header class="flex items-center justify-between gap-2">
-                <h2 class="font-headline text-headline-sm text-on-surface">Labour Entries</h2>
-                <span class="material-symbols-outlined text-[20px] text-primary" aria-hidden="title">people</span>
-              </header>
-              <div id="prod-labour-list" class="flex flex-col gap-2 max-h-48 overflow-y-auto border border-outline-variant rounded p-3 bg-surface">
-                <!-- Populated dynamically -->
+          <!-- Right 5 Columns: Labour, Utility, Overheads, Sales + Lottie -->
+          <div class="lg:col-span-5 flex flex-col gap-6">
+            <div class="flex flex-col gap-6">
+              <!-- Labour Entries -->
+              <div class="bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col gap-4">
+                <header class="flex items-center justify-between gap-2">
+                  <h2 class="font-headline text-headline-sm text-on-surface">Labour Entries</h2>
+                  <span class="material-symbols-outlined text-[20px] text-primary" aria-hidden="true">people</span>
+                </header>
+                <div id="prod-labour-list" class="flex flex-col gap-2 max-h-48 overflow-y-auto border border-outline-variant rounded p-3 bg-surface">
+                  <!-- Populated dynamically -->
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-4 gap-2 pt-2">
+                  <input id="prod-labour-team" type="text" placeholder="Team" class="px-3 py-2 rounded border border-outline-variant bg-surface text-on-surface focus:border-primary focus:outline-none">
+                  <input id="prod-labour-reg" type="number" placeholder="Reg Hrs" class="px-3 py-2 rounded border border-outline-variant bg-surface text-on-surface focus:border-primary focus:outline-none">
+                  <input id="prod-labour-ot" type="number" placeholder="OT Hrs" class="px-3 py-2 rounded border border-outline-variant bg-surface text-on-surface focus:border-primary focus:outline-none">
+                  <input id="prod-labour-rate" type="number" placeholder="Rate" class="px-3 py-2 rounded border border-outline-variant bg-surface text-on-surface focus:border-primary focus:outline-none">
+                  <button id="add-labour-btn" type="button" class="px-4 py-2 rounded bg-primary text-on-primary hover:bg-primary-container text-on-primary-container transition-colors cursor-pointer">Add</button>
+                </div>
               </div>
-              <div class="grid grid-cols-1 sm:grid-cols-4 gap-2 pt-2">
-                <input id="prod-labour-team" type="text" placeholder="Team" class="px-3 py-2 rounded border border-outline-variant bg-surface text-on-surface focus:border-primary focus:outline-none">
-                <input id="prod-labour-reg" type="number" placeholder="Reg Hrs" class="px-3 py-2 rounded border border-outline-variant bg-surface text-on-surface focus:border-primary focus:outline-none">
-                <input id="prod-labour-ot" type="number" placeholder="OT Hrs" class="px-3 py-2 rounded border border-outline-variant bg-surface text-on-surface focus:border-primary focus:outline-none">
-                <input id="prod-labour-rate" type="number" placeholder="Rate" class="px-3 py-2 rounded border border-outline-variant bg-surface text-on-surface focus:border-primary focus:outline-none">
-                <button id="add-labour-btn" type="button" class="px-4 py-2 rounded bg-primary text-on-primary hover:bg-primary-container text-on-primary-container transition-colors cursor-pointer">Add</button>
-              </div>
-            </article>
 
-            <article class="bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col gap-4">
-              <header class="flex items-center justify-between gap-2">
-                <h2 class="font-headline text-headline-sm text-on-surface">Utility Bills</h2>
-                <span class="material-symbols-outlined text-[20px] text-primary" aria-hidden="true">lightning_bolt</span>
-              </header>
-              <div id="prod-utility-list" class="flex flex-col gap-2 max-h-48 overflow-y-auto border border-outline-variant rounded p-3 bg-surface"></div>
-              <div class="grid grid-cols-1 sm:grid-cols-5 gap-2 pt-2">
-                <input id="prod-util-type" type="text" placeholder="Type" class="px-3 py-2 rounded border border-outline-variant bg-surface text-on-surface focus:border-primary focus:outline-none">
-                <input id="prod-util-units" type="number" placeholder="Units" class="px-3 py-2 rounded border border-outline-variant bg-surface text-on-surface focus:border-primary focus:outline-none">
-                <input id="prod-util-rate" type="number" placeholder="Rate" class="px-3 py-2 rounded border border-outline-variant bg-surface text-on-surface focus:border-primary focus:outline-none">
-                <input id="prod-util-fixed" type="number" placeholder="Fixed" class="px-3 py-2 rounded border border-outline-variant bg-surface text-on-surface focus:border-primary focus:outline-none">
-                <button id="add-util-btn" type="button" class="px-4 py-2 rounded bg-primary text-on-primary hover:bg-primary-container text-on-primary-container transition-colors cursor-pointer">Add</button>
+              <!-- Utility Bills -->
+              <div class="bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col gap-4">
+                <header class="flex items-center justify-between gap-2">
+                  <h2 class="font-headline text-headline-sm text-on-surface">Utility Bills</h2>
+                  <span class="material-symbols-outlined text-[20px] text-primary" aria-hidden="true">lightning_bolt</span>
+                </header>
+                <div id="prod-utility-list" class="flex flex-col gap-2 max-h-48 overflow-y-auto border border-outline-variant rounded p-3 bg-surface"></div>
+                <div class="grid grid-cols-1 sm:grid-cols-5 gap-2 pt-2">
+                  <input id="prod-util-type" type="text" placeholder="Type" class="px-3 py-2 rounded border border-outline-variant bg-surface text-on-surface focus:border-primary focus:outline-none">
+                  <input id="prod-util-units" type="number" placeholder="Units" class="px-3 py-2 rounded border border-outline-variant bg-surface text-on-surface focus:border-primary focus:outline-none">
+                  <input id="prod-util-rate" type="number" placeholder="Rate" class="px-3 py-2 rounded border border-outline-variant bg-surface text-on-surface focus:border-primary focus:outline-none">
+                  <input id="prod-util-fixed" type="number" placeholder="Fixed" class="px-3 py-2 rounded border border-outline-variant bg-surface text-on-surface focus:border-primary focus:outline-none">
+                  <button id="add-util-btn" type="button" class="px-4 py-2 rounded bg-primary text-on-primary hover:bg-primary-container text-on-primary-container transition-colors cursor-pointer">Add</button>
+                </div>
               </div>
-            </article>
 
-            <article class="bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col gap-4">
-              <header class="flex items-center justify-between gap-2">
-                <h2 class="font-headline text-headline-sm text-on-surface">Overheads</h2>
-                <span class="material-symbols-outlined text-[20px] text-primary" aria-hidden="true">receipt</span>
-              </header>
-              <div id="prod-overhead-list" class="flex flex-col gap-2 max-h-48 overflow-y-auto border border-outline-variant rounded p-3 bg-surface"></div>
-              <div class="grid grid-cols-1 sm:grid-cols-4 gap-2 pt-2">
-                <input id="prod-oh-category" type="text" placeholder="Category" class="px-3 py-2 rounded border border-outline-variant bg-surface text-on-surface focus:border-primary focus:outline-none">
-                <input id="prod-oh-amount" type="number" placeholder="Amount" class="px-3 py-2 rounded border border-outline-variant bg-surface text-on-surface focus:border-primary focus:outline-none">
-                <label class="flex items-center gap-2 cursor-pointer">
-                  <input type="checkbox" id="prod-oh-shared" class="rounded text-primary focus:ring-primary">
-                  <span class="font-label text-label-sm text-on-surface-variant">Shared</span>
-                </label>
-                <button id="add-oh-btn" type="button" class="px-4 py-2 rounded bg-primary text-on-primary hover:bg-primary-container text-on-primary-container transition-colors cursor-pointer">Add</button>
+              <!-- Overheads -->
+              <div class="bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col gap-4">
+                <header class="flex items-center justify-between gap-2">
+                  <h2 class="font-headline text-headline-sm text-on-surface">Overheads</h2>
+                  <span class="material-symbols-outlined text-[20px] text-primary" aria-hidden="true">receipt</span>
+                </header>
+                <div id="prod-overhead-list" class="flex flex-col gap-2 max-h-48 overflow-y-auto border border-outline-variant rounded p-3 bg-surface"></div>
+                <div class="grid grid-cols-1 sm:grid-cols-4 gap-2 pt-2">
+                  <input id="prod-oh-category" type="text" placeholder="Category" class="px-3 py-2 rounded border border-outline-variant bg-surface text-on-surface focus:border-primary focus:outline-none">
+                  <input id="prod-oh-amount" type="number" placeholder="Amount" class="px-3 py-2 rounded border border-outline-variant bg-surface text-on-surface focus:border-primary focus:outline-none">
+                  <label class="flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" id="prod-oh-shared" class="rounded text-primary focus:ring-primary">
+                    <span class="font-label text-label-sm text-on-surface-variant">Shared</span>
+                  </label>
+                  <button id="add-oh-btn" type="button" class="px-4 py-2 rounded bg-primary text-on-primary hover:bg-primary-container text-on-primary-container transition-colors cursor-pointer">Add</button>
+                </div>
               </div>
-            </article>
 
-            <article class="bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col gap-4">
-              <header class="flex items-center justify-between gap-2">
-                <h2 class="font-headline text-headline-sm text-on-surface">Sales &amp; Feedback</h2>
-                <span class="material-symbols-outlined text-[20px] text-primary" aria-hidden="true">point_of_sale</span>
-              </header>
-              <div id="prod-sales-list" class="flex flex-col gap-2 max-h-48 overflow-y-auto border border-outline-variant rounded p-3 bg-surface"></div>
-              <div class="grid grid-cols-1 sm:grid-cols-4 gap-2 pt-2">
-                <input id="prod-sale-customer" type="text" placeholder="Customer" class="px-3 py-2 rounded border border-outline-variant bg-surface text-on-surface focus:border-primary focus:outline-none">
-                <input id="prod-sale-units" type="number" placeholder="Units" class="px-3 py-2 rounded border border-outline-variant bg-surface text-on-surface focus:border-primary focus:outline-none">
-                <input id="prod-sale-price" type="number" placeholder="Price" class="px-3 py-2 rounded border border-outline-variant bg-surface text-on-surface focus:border-primary focus:outline-none">
-                <button id="add-sale-btn" type="button" class="px-4 py-2 rounded bg-primary text-on-primary hover:bg-primary-container text-on-primary-container transition-colors cursor-pointer">Add Sale</button>
+              <!-- Sales -->
+              <div class="bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col gap-4">
+                <header class="flex items-center justify-between gap-2">
+                  <h2 class="font-headline text-headline-sm text-on-surface">Sales</h2>
+                  <span class="material-symbols-outlined text-[20px] text-primary" aria-hidden="true">point_of_sale</span>
+                </header>
+                <div id="prod-sales-list" class="flex flex-col gap-2 max-h-48 overflow-y-auto border border-outline-variant rounded p-3 bg-surface"></div>
+                <div class="grid grid-cols-1 sm:grid-cols-4 gap-2 pt-2">
+                  <input id="prod-sale-customer" type="text" placeholder="Customer" class="px-3 py-2 rounded border border-outline-variant bg-surface text-on-surface focus:border-primary focus:outline-none">
+                  <input id="prod-sale-units" type="number" placeholder="Units" class="px-3 py-2 rounded border border-outline-variant bg-surface text-on-surface focus:border-primary focus:outline-none">
+                  <input id="prod-sale-price" type="number" placeholder="Price" class="px-3 py-2 rounded border border-outline-variant bg-surface text-on-surface focus:border-primary focus:outline-none">
+                  <button id="add-sale-btn" type="button" class="px-4 py-2 rounded bg-primary text-on-primary hover:bg-primary-container text-on-primary-container transition-colors cursor-pointer">Add Sale</button>
+                </div>
               </div>
-            </article>
+            </div>
+
+            <!-- Lottie Dock -->
+            <aside id="lottie-dock-production-upload"></aside>
           </div>
         </div>
 
-        <div class="mt-6 flex justify-end">
-          <button id="run-production-upload-btn" type="button" class="px-6 py-3 rounded bg-crimson text-on-crimson hover:bg-crimson-hover font-label text-label-lg transition-colors shadow-sm cursor-pointer">
-            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">play_arrow</span>
-            Stage Production Batch
-          </button>
+        <!-- Action Row -->
+        <div class="mt-6 pt-6 border-t border-outline-variant flex flex-wrap items-center justify-between gap-4">
+          <div class="flex items-center gap-2 text-on-surface-variant">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">lock</span>
+            <span class="font-body text-body-sm">Read-only pre-costing check. No production data committed until approval.</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-2.5">
+            <button id="load-demo-pb-1-btn" type="button" class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded bg-surface-card text-primary border border-outline-variant hover:bg-surface-container-low transition-colors duration-state-change cursor-pointer">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">dataset</span>
+              <span class="font-label text-label-lg">Load Demo PB-2026-001</span>
+            </button>
+            <button id="load-demo-pb-2-btn" type="button" class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded bg-surface-card text-primary border border-outline-variant hover:bg-surface-container-low transition-colors duration-state-change cursor-pointer">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">dataset</span>
+              <span class="font-label text-label-lg">Load Demo PB-2026-002</span>
+            </button>
+            <button id="load-demo-pb-3-btn" type="button" class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded bg-surface-card text-primary border border-outline-variant hover:bg-surface-container-low transition-colors duration-state-change cursor-pointer">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">dataset</span>
+              <span class="font-label text-label-lg">Load Demo PB-2026-003</span>
+            </button>
+            <button id="run-production-upload-btn" type="button" class="cta-pulse inline-flex items-center justify-center gap-2 px-6 py-3 rounded bg-crimson text-on-crimson hover:bg-crimson-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary transition-colors duration-state-change shadow-sm cursor-pointer">
+              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">play_arrow</span>
+              <span class="font-label text-label-lg">Stage Production Batch</span>
+            </button>
+          </div>
         </div>
       </section>
 
-      <!-- =================================================================== -->
       <!-- VIEW 8: PRODUCTION AUDIT                                             -->
       <!-- =================================================================== -->
       <section id="view-production-audit" data-view="production-audit" hidden class="view-enter flex flex-col gap-6">
