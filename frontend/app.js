@@ -437,8 +437,6 @@ function navigateTo(viewName, opts = {}) {
     lottieController.playSegment('report', true);
     renderProductionReportView();
   }
-    renderProductionReportView();
-  }
 
   // Let the read-only chat helper refresh its proposal list.
   window.dispatchEvent(new CustomEvent('ledgerlens:view-change', { detail: { view: viewName } }));
