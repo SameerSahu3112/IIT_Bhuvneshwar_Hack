@@ -24,9 +24,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 # conftest.py sets LEDGERLENS_DB and imports audit_tools before this file loads.
-# Use audit_tools.DB_PATH so we share the same test database as conftest fixtures.
-import audit_tools  # noqa: E402
-TEST_DB = audit_tools.DB_PATH
+# Use a local test database path.
+TEST_DB = os.getenv("LEDGERLENS_DB", "data/bank_ledger.db")
 
 import setup_db  # noqa: E402
 import production_tools as pt  # noqa: E402

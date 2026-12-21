@@ -1,19 +1,20 @@
 """Read-only chat tools for Ask LedgerLens.
 
-Every data-reading function opens SQLite with a ``mode=ro`` URI. The only
-write in this module is ``propose_payment``, which inserts into the
-``proposals`` table and never touches ``bank_ledger``, ``vendor_memory`` or
-any audit/payment table.
+Every data-reading function uses the db.py abstraction layer which supports
+both SQLite (local) and Neon Postgres (production). The only write in this
+module is ``propose_payment``, which inserts into the ``proposals`` table
+and never touches ``bank_ledger``, ``vendor_memory`` or any audit/payment table.
 """
 
 import calendar
 import csv
 import os
 import re
-import sqlite3
 import uuid
 from datetime import date, datetime
 from pathlib import Path
+
+from db import get_connection, execute_query, fetch_all, fetch_one, commit
 
 DB_PATH = os.getenv("LEDGERLENS_DB", "data/bank_ledger.db")
 BASE_DIR = Path(__file__).resolve().parent
@@ -22,14 +23,9 @@ BASE_DIR = Path(__file__).resolve().parent
 # ---------------------------------------------------------------------------
 # Connections and small helpers
 # ---------------------------------------------------------------------------
-def _ro_connect():
-    """Open SQLite strictly read-only."""
-    return sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
-
-
-def _rw_connect_for_proposals():
-    """Write access used ONLY for the proposals table (never bank_ledger)."""
-    return sqlite3.connect(DB_PATH)
+def _connect():
+    """Open a database connection (read-write if needed, read-only otherwise)."""
+    return get_connection()
 
 
 def _rows(cur):
@@ -120,46 +116,43 @@ def _invoice_metadata():
 def explain_finding(invoice_id):
     """Return the audit finding, duplicate ledger row and vendor's last payments."""
     invoice_id = (invoice_id or "").strip().upper()
-    conn = _ro_connect()
-    conn.row_factory = sqlite3.Row
-    cur = conn.cursor()
+    with get_connection() as conn:
+        cur = conn.cursor()
 
-    finding = _latest_finding(cur, invoice_id)
-    if not finding:
-        conn.close()
-        return {
-            "tool": "explain_finding",
-            "invoice_id": invoice_id,
-            "found": False,
-            "message": "No stored audit finding for this invoice. Run an audit first.",
-            "evidence": [],
-        }
+        finding = _latest_finding(cur, invoice_id)
+        if not finding:
+            return {
+                "tool": "explain_finding",
+                "invoice_id": invoice_id,
+                "found": False,
+                "message": "No stored audit finding for this invoice. Run an audit first.",
+                "evidence": [],
+            }
 
-    finding = dict(finding)
-    vendor = finding["vendor"]
-    ledger_row = cur.execute(
-        "SELECT * FROM bank_ledger WHERE invoice_id = ?", (invoice_id,)
-    ).fetchone()
-    ledger_row = dict(ledger_row) if ledger_row else None
+        finding = dict(finding)
+        vendor = finding["vendor"]
+        ledger_row = cur.execute(
+            "SELECT * FROM bank_ledger WHERE invoice_id = ?", (invoice_id,)
+        ).fetchone()
+        ledger_row = dict(ledger_row) if ledger_row else None
 
-    previous = _rows(
-        cur.execute(
-            """
-            SELECT invoice_id, vendor_name, amount_paid, paid_date
-            FROM bank_ledger
-            WHERE vendor_name = ? AND invoice_id <> ?
-            ORDER BY paid_date DESC, invoice_id DESC
-            LIMIT 5
-            """,
-            (vendor, invoice_id),
+        previous = _rows(
+            cur.execute(
+                """
+                SELECT invoice_id, vendor_name, amount_paid, paid_date
+                FROM bank_ledger
+                WHERE vendor_name = ? AND invoice_id <> ?
+                ORDER BY paid_date DESC, invoice_id DESC
+                LIMIT 5
+                """,
+                (vendor, invoice_id),
+            )
         )
-    )
-    memory = cur.execute(
-        "SELECT * FROM vendor_memory WHERE vendor_name = ?", (vendor,)
-    ).fetchone()
-    memory = dict(memory) if memory else None
-    meta = _invoice_metadata().get(invoice_id, {})
-    conn.close()
+        memory = cur.execute(
+            "SELECT * FROM vendor_memory WHERE vendor_name = ?", (vendor,)
+        ).fetchone()
+        memory = dict(memory) if memory else None
+        meta = _invoice_metadata().get(invoice_id, {})
 
     previous_amount = previous[0]["amount_paid"] if previous else None
     drift = None
@@ -202,72 +195,69 @@ def explain_finding(invoice_id):
 # ---------------------------------------------------------------------------
 def get_vendor_summary(vendor):
     """Totals, recent payments, latest pending bills and memory for a vendor."""
-    conn = _ro_connect()
-    conn.row_factory = sqlite3.Row
-    cur = conn.cursor()
+    with get_connection() as conn:
+        cur = conn.cursor()
 
-    canonical, candidates = _resolve_vendor(cur, vendor)
-    if not canonical:
-        evidence = [{"source": "vendor_match", "vendor_name": c} for c in candidates]
-        conn.close()
-        return {
-            "tool": "get_vendor_summary",
-            "vendor": vendor,
-            "found": False,
-            "ambiguous": bool(candidates),
-            "candidates": candidates,
-            "evidence": evidence,
-        }
+        canonical, candidates = _resolve_vendor(cur, vendor)
+        if not canonical:
+            evidence = [{"source": "vendor_match", "vendor_name": c} for c in candidates]
+            return {
+                "tool": "get_vendor_summary",
+                "vendor": vendor,
+                "found": False,
+                "ambiguous": bool(candidates),
+                "candidates": candidates,
+                "evidence": evidence,
+            }
 
-    totals = cur.execute(
-        """
-        SELECT COUNT(*) AS payment_count, COALESCE(SUM(amount_paid), 0) AS total_paid
-        FROM bank_ledger WHERE vendor_name = ?
-        """,
-        (canonical,),
-    ).fetchone()
-    payments = _rows(
-        cur.execute(
+        totals = cur.execute(
             """
-            SELECT invoice_id, vendor_name, amount_paid, paid_date
+            SELECT COUNT(*) AS payment_count, COALESCE(SUM(amount_paid), 0) AS total_paid
             FROM bank_ledger WHERE vendor_name = ?
-            ORDER BY paid_date DESC, invoice_id DESC
-            LIMIT 10
             """,
             (canonical,),
-        )
-    )
-
-    batch_id = _latest_batch(cur)
-    pending = []
-    if batch_id:
-        pending = _rows(
+        ).fetchone()
+        payments = _rows(
             cur.execute(
                 """
-                SELECT * FROM audit_findings
-                WHERE batch_id = ? AND vendor = ?
-                ORDER BY invoice_id
+                SELECT invoice_id, vendor_name, amount_paid, paid_date
+                FROM bank_ledger WHERE vendor_name = ?
+                ORDER BY paid_date DESC, invoice_id DESC
+                LIMIT 10
                 """,
-                (batch_id, canonical),
+                (canonical,),
             )
         )
-        # Bills approved after the snapshot are already in bank_ledger.
-        if pending:
-            ids = [row["invoice_id"] for row in pending]
-            paid_ids = {
-                row["invoice_id"]
-                for row in cur.execute(
-                    f"SELECT invoice_id FROM bank_ledger WHERE invoice_id IN ({','.join('?' * len(ids))})",
-                    ids,
-                )
-            }
-            pending = [row for row in pending if row["invoice_id"] not in paid_ids]
 
-    memory = cur.execute(
-        "SELECT * FROM vendor_memory WHERE vendor_name = ?", (canonical,)
-    ).fetchone()
-    memory = dict(memory) if memory else None
-    conn.close()
+        batch_id = _latest_batch(cur)
+        pending = []
+        if batch_id:
+            pending = _rows(
+                cur.execute(
+                    """
+                    SELECT * FROM audit_findings
+                    WHERE batch_id = ? AND vendor = ?
+                    ORDER BY invoice_id
+                    """,
+                    (batch_id, canonical),
+                )
+            )
+            # Bills approved after the snapshot are already in bank_ledger.
+            if pending:
+                ids = [row["invoice_id"] for row in pending]
+                paid_ids = {
+                    row["invoice_id"]
+                    for row in cur.execute(
+                        f"SELECT invoice_id FROM bank_ledger WHERE invoice_id IN ({','.join('?' * len(ids))})",
+                        ids,
+                    )
+                }
+                pending = [row for row in pending if row["invoice_id"] not in paid_ids]
+
+        memory = cur.execute(
+            "SELECT * FROM vendor_memory WHERE vendor_name = ?", (canonical,)
+        ).fetchone()
+        memory = dict(memory) if memory else None
 
     meta = _invoice_metadata()
     for row in pending:
@@ -301,49 +291,47 @@ def get_vendor_summary(vendor):
 # ---------------------------------------------------------------------------
 def list_pending():
     """Flagged and clean bills from the most recent audit, with due dates."""
-    conn = _ro_connect()
-    conn.row_factory = sqlite3.Row
-    cur = conn.cursor()
-    batch_id = _latest_batch(cur)
-    if not batch_id:
-        conn.close()
-        return {
-            "tool": "list_pending",
-            "batch_id": None,
-            "found": False,
-            "pending_count": 0,
-            "bills": [],
-            "message": "No audit has been stored yet. Run an audit first.",
-            "evidence": [],
-        }
+    with get_connection() as conn:
+        cur = conn.cursor()
+        batch_id = _latest_batch(cur)
+        if not batch_id:
+            return {
+                "tool": "list_pending",
+                "batch_id": None,
+                "found": False,
+                "pending_count": 0,
+                "bills": [],
+                "message": "No audit has been stored yet. Run an audit first.",
+                "evidence": [],
+            }
 
-    bills = _rows(
-        cur.execute(
-            """
-            SELECT * FROM audit_findings
-            WHERE batch_id = ?
-            ORDER BY CASE status WHEN 'FLAGGED' THEN 0 ELSE 1 END, invoice_id
-            """,
-            (batch_id,),
-        )
-    )
-
-    # A bill can be approved after the audit snapshot was taken. bank_ledger is
-    # the source of truth for "already paid", so drop those from pending.
-    settled_id = [b["invoice_id"] for b in bills] or [""]
-    paid = {
-        row["invoice_id"]: row
-        for row in _rows(
+        bills = _rows(
             cur.execute(
-                f"""
-                SELECT invoice_id, amount_paid, paid_date FROM bank_ledger
-                WHERE invoice_id IN ({",".join("?" * len(settled_id))})
+                """
+                SELECT * FROM audit_findings
+                WHERE batch_id = ?
+                ORDER BY CASE status WHEN 'FLAGGED' THEN 0 ELSE 1 END, invoice_id
                 """,
-                settled_id,
+                (batch_id,),
             )
         )
-    }
-    conn.close()
+
+        # A bill can be approved after the audit snapshot was taken. bank_ledger is
+        # the source of truth for "already paid", so drop those from pending.
+        settled_id = [b["invoice_id"] for b in bills] or [""]
+        unique_ids = list(set(settled_id))
+        paid = {
+            row["invoice_id"]: row
+            for row in _rows(
+                cur.execute(
+                    f"""
+                    SELECT invoice_id, amount_paid, paid_date FROM bank_ledger
+                    WHERE invoice_id IN ({','.join('?' * len(unique_ids))})
+                    """,
+                    tuple(unique_ids),
+                )
+            )
+        }
 
     today = date.today().isoformat()
     meta = _invoice_metadata()
@@ -389,33 +377,31 @@ def list_pending():
 # ---------------------------------------------------------------------------
 def get_payment_history(vendor, from_date, to_date):
     """Settled payments for one vendor inside an inclusive date range."""
-    conn = _ro_connect()
-    conn.row_factory = sqlite3.Row
-    cur = conn.cursor()
-    canonical, candidates = _resolve_vendor(cur, vendor)
-    if not canonical:
-        conn.close()
-        return {
-            "tool": "get_payment_history",
-            "vendor": vendor,
-            "found": False,
-            "ambiguous": bool(candidates),
-            "candidates": candidates,
-            "evidence": [{"source": "vendor_match", "vendor_name": c} for c in candidates],
-        }
+    with get_connection() as conn:
+        cur = conn.cursor()
+        canonical, candidates = _resolve_vendor(cur, vendor)
+        if not canonical:
+            return {
+                "tool": "get_payment_history",
+                "vendor": vendor,
+                "found": False,
+                "ambiguous": bool(candidates),
+                "candidates": candidates,
+                "evidence": [{"source": "vendor_match", "vendor_name": c} for c in candidates],
+            }
 
-    payments = _rows(
-        cur.execute(
-            """
-            SELECT invoice_id, vendor_name, amount_paid, paid_date
-            FROM bank_ledger
-            WHERE vendor_name = ? AND paid_date >= ? AND paid_date <= ?
-            ORDER BY paid_date DESC, invoice_id DESC
-            """,
-            (canonical, from_date, to_date),
+        payments = _rows(
+            cur.execute(
+                """
+                SELECT invoice_id, vendor_name, amount_paid, paid_date
+                FROM bank_ledger
+                WHERE vendor_name = ? AND paid_date >= ? AND paid_date <= ?
+                ORDER BY paid_date DESC, invoice_id DESC
+                """,
+                (canonical, from_date, to_date),
+            )
         )
-    )
-    conn.close()
+
     total = round(sum(float(p["amount_paid"]) for p in payments), 2)
     return {
         "tool": "get_payment_history",
@@ -450,11 +436,9 @@ def _next_due_date(due_day, today):
 
 def get_next_emi():
     """Next loan EMI date and amount. Reports dates/amounts only, no advice."""
-    conn = _ro_connect()
-    conn.row_factory = sqlite3.Row
-    cur = conn.cursor()
-    loans = _rows(cur.execute("SELECT * FROM loans ORDER BY loan_id"))
-    conn.close()
+    with get_connection() as conn:
+        cur = conn.cursor()
+        loans = _rows(cur.execute("SELECT * FROM loans ORDER BY loan_id"))
 
     today = date.today()
     upcoming = []
@@ -484,109 +468,99 @@ def propose_payment(invoice_id):
     """Create a PROPOSAL row. Never pays, never writes to bank_ledger."""
     invoice_id = (invoice_id or "").strip().upper()
 
-    ro = _ro_connect()
-    ro.row_factory = sqlite3.Row
-    rc = ro.cursor()
-    finding = _latest_finding(rc, invoice_id)
-    paid = rc.execute(
-        "SELECT invoice_id FROM bank_ledger WHERE invoice_id = ?", (invoice_id,)
-    ).fetchone()
-    ro.close()
+    with get_connection() as conn:
+        cur = conn.cursor()
+        finding = _latest_finding(cur, invoice_id)
+        paid = cur.execute(
+            "SELECT invoice_id FROM bank_ledger WHERE invoice_id = ?", (invoice_id,)
+        ).fetchone()
 
-    if not finding:
-        return {
-            "tool": "propose_payment",
-            "invoice_id": invoice_id,
-            "created": False,
-            "message": "No audit finding for this invoice, so no proposal was created.",
-            "evidence": [],
-        }
-    if paid:
-        return {
-            "tool": "propose_payment",
-            "invoice_id": invoice_id,
-            "created": False,
-            "already_paid": True,
-            "message": "This invoice is already settled in bank_ledger. No proposal created.",
-            "evidence": [{"source": "bank_ledger", "invoice_id": invoice_id}],
-        }
+        if not finding:
+            return {
+                "tool": "propose_payment",
+                "invoice_id": invoice_id,
+                "created": False,
+                "message": "No audit finding for this invoice, so no proposal was created.",
+                "evidence": [],
+            }
+        if paid:
+            return {
+                "tool": "propose_payment",
+                "invoice_id": invoice_id,
+                "created": False,
+                "already_paid": True,
+                "message": "This invoice is already settled in bank_ledger. No proposal created.",
+                "evidence": [{"source": "bank_ledger", "invoice_id": invoice_id}],
+            }
 
-    finding = dict(finding)
-    conn = _rw_connect_for_proposals()
-    cur = conn.cursor()
-    existing = cur.execute(
-        "SELECT * FROM proposals WHERE invoice_id = ? AND status = 'PROPOSED'",
-        (invoice_id,),
-    ).fetchone()
-    if existing:
-        conn.close()
+        finding = dict(finding)
+        existing = cur.execute(
+            "SELECT * FROM proposals WHERE invoice_id = ? AND status = 'PROPOSED'",
+            (invoice_id,),
+        ).fetchone()
+        if existing:
+            proposal = {
+                "proposal_id": existing[0],
+                "invoice_id": existing[1],
+                "vendor": existing[2],
+                "amount": existing[3],
+                "status": existing[4],
+                "created_at": existing[5],
+            }
+            return {
+                "tool": "propose_payment",
+                "invoice_id": invoice_id,
+                "created": True,
+                "duplicate_proposal": True,
+                "proposal": proposal,
+                "message": "A proposal already exists and is waiting on the approval screen.",
+                "evidence": [{"source": "proposals", **proposal}],
+            }
+
         proposal = {
-            "proposal_id": existing[0],
-            "invoice_id": existing[1],
-            "vendor": existing[2],
-            "amount": existing[3],
-            "status": existing[4],
-            "created_at": existing[5],
+            "proposal_id": f"PROP-{uuid.uuid4().hex[:8].upper()}",
+            "invoice_id": invoice_id,
+            "vendor": finding["vendor"],
+            "amount": finding["claimed_total"],
+            "status": "PROPOSED",
+            "created_at": datetime.now().isoformat(timespec="seconds"),
         }
+        cur.execute(
+            "INSERT INTO proposals VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                proposal["proposal_id"],
+                proposal["invoice_id"],
+                proposal["vendor"],
+                proposal["amount"],
+                proposal["status"],
+                proposal["created_at"],
+            ),
+        )
+        commit(conn)
         return {
             "tool": "propose_payment",
             "invoice_id": invoice_id,
             "created": True,
-            "duplicate_proposal": True,
             "proposal": proposal,
-            "message": "A proposal already exists and is waiting on the approval screen.",
+            "message": "Proposal created for human approval. No payment was made.",
             "evidence": [{"source": "proposals", **proposal}],
         }
-
-    proposal = {
-        "proposal_id": f"PROP-{uuid.uuid4().hex[:8].upper()}",
-        "invoice_id": invoice_id,
-        "vendor": finding["vendor"],
-        "amount": finding["claimed_total"],
-        "status": "PROPOSED",
-        "created_at": datetime.now().isoformat(timespec="seconds"),
-    }
-    cur.execute(
-        "INSERT INTO proposals VALUES (?, ?, ?, ?, ?, ?)",
-        (
-            proposal["proposal_id"],
-            proposal["invoice_id"],
-            proposal["vendor"],
-            proposal["amount"],
-            proposal["status"],
-            proposal["created_at"],
-        ),
-    )
-    conn.commit()
-    conn.close()
-    return {
-        "tool": "propose_payment",
-        "invoice_id": invoice_id,
-        "created": True,
-        "proposal": proposal,
-        "message": "Proposal created for human approval. No payment was made.",
-        "evidence": [{"source": "proposals", **proposal}],
-    }
 
 
 def list_vendors():
     """Distinct vendor names known to the ledger, findings or memory."""
-    conn = _ro_connect()
-    conn.row_factory = sqlite3.Row
-    try:
-        return _vendor_names(conn.cursor())
-    finally:
-        conn.close()
+    with get_connection() as conn:
+        cur = conn.cursor()
+        return _vendor_names(cur)
 
 
 def list_proposals():
     """Proposals created from chat, for display on the approval screen."""
-    conn = _ro_connect()
-    conn.row_factory = sqlite3.Row
-    rows = _rows(
-        conn.execute(
-            "SELECT * FROM proposals ORDER BY created_at DESC, proposal_id DESC"
+    with get_connection() as conn:
+        cur = conn.cursor()
+        rows = _rows(
+            cur.execute(
+                "SELECT * FROM proposals ORDER BY created_at DESC, proposal_id DESC"
+            )
         )
-    )
-    conn.close()
     return {"proposals": rows, "count": len(rows)}

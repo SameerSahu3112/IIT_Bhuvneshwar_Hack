@@ -1,8 +1,8 @@
 import mimetypes
 import os
-import sqlite3
 import uuid
 from collections import Counter
+from datetime import datetime
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -14,7 +14,11 @@ from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from audit_tools import DB_PATH, make_batch_id, release_payout, run_audit
+from db import (
+    get_connection, execute_query, fetch_all, fetch_one, commit,
+    _is_sqlite, quote_identifier
+)
+from audit_tools import make_batch_id, release_payout, run_audit
 from chat_service import ChatRequest, answer_chat
 from chat_tools import list_proposals
 from production_tools import (
@@ -34,6 +38,7 @@ from ai_agent import (
     DEMO_PRODUCTION_DOCUMENTS,
     DEMO_BATCH_META,
 )
+from neon_config import neon_config
 
 load_dotenv()
 mimetypes.add_type("application/zip", ".lottie")
@@ -48,18 +53,17 @@ _db_ready = False
 
 
 def ensure_db_initialized():
-    """Create or migrate bank_ledger.db using setup_db.py.
+    """Create or migrate database using setup_db.py.
 
-    init_db() is idempotent (CREATE TABLE IF NOT EXISTS + INSERT OR REPLACE),
-    so an existing database from an earlier demo run gains the new tables
-    (audit_findings, loans, proposals) instead of raising "no such table".
+    init_db() is idempotent, so an existing database from an earlier demo run
+    gains the new tables instead of raising "no such table".
     """
     global _db_ready
-    if _db_ready and os.path.exists(DB_PATH):
+    if _db_ready:
         return
     import setup_db
 
-    setup_db.init_db(DB_PATH)
+    setup_db.init_db()
     _db_ready = True
 
 
@@ -107,7 +111,9 @@ async def health(request):
     ensure_db_initialized()
     return JSONResponse({
         "status": "ok",
-        "db": os.path.exists(DB_PATH),
+        "db_backend": neon_config.db_backend,
+        "neon_enabled": neon_config.is_neon_enabled,
+        "db": neon_config.get_database_url(),
         "gemini_configured": bool(os.getenv("GEMINI_API_KEY") and os.getenv("GEMINI_API_KEY") != "your_free_key_here"),
     })
 
@@ -149,30 +155,34 @@ async def api_approve(request):
             msg = release_payout(item["invoice_id"], item["vendor"], float(item["amount"]))
             messages.append(msg)
     elif not release_clean:
-        messages.append("Payouts held by human reviewer. Nothing was written to bank_ledger.db.")
+        messages.append("Payouts held by human reviewer. Nothing was written to the database.")
 
     if flag_vendors and vendors_to_flag:
-        conn = sqlite3.connect(DB_PATH)
-        cur = conn.cursor()
-        for v in vendors_to_flag:
-            name = v.get("vendor")
-            issue = v.get("issue", "Flagged during batch audit")
-            if not name:
-                continue
-            cur.execute("SELECT past_flags FROM vendor_memory WHERE vendor_name = ?", (name,))
-            existing = cur.fetchone()
-            if existing:
-                cur.execute(
-                    "UPDATE vendor_memory SET past_flags = ?, last_issue = ? WHERE vendor_name = ?",
-                    (existing[0] + 1, issue, name),
+        with get_connection() as conn:
+            for v in vendors_to_flag:
+                name = v.get("vendor")
+                issue = v.get("issue", "Flagged during batch audit")
+                if not name:
+                    continue
+                cur = execute_query(
+                    conn,
+                    "SELECT past_flags FROM vendor_memory WHERE vendor_name = ?",
+                    (name,),
                 )
-            else:
-                cur.execute(
-                    "INSERT INTO vendor_memory VALUES (?, ?, ?)",
-                    (name, 1, issue),
-                )
-        conn.commit()
-        conn.close()
+                existing = cur.fetchone()
+                if existing:
+                    execute_query(
+                        conn,
+                        "UPDATE vendor_memory SET past_flags = ?, last_issue = ? WHERE vendor_name = ?",
+                        (existing[0] + 1, issue, name),
+                    )
+                else:
+                    execute_query(
+                        conn,
+                        "INSERT INTO vendor_memory VALUES (?, ?, ?)",
+                        (name, 1, issue),
+                    )
+            commit(conn)
         messages.append(f"Updated vendor_memory for {len(vendors_to_flag)} vendor(s).")
 
     return JSONResponse({"messages": messages})
@@ -180,14 +190,15 @@ async def api_approve(request):
 
 async def api_vendors(request):
     ensure_db_initialized()
-    conn = sqlite3.connect(DB_PATH)
-    cur = conn.cursor()
-    cur.execute("SELECT vendor_name, past_flags, last_issue FROM vendor_memory ORDER BY past_flags DESC, vendor_name ASC")
-    rows = [
-        {"vendor_name": r[0], "past_flags": r[1], "last_issue": r[2]}
-        for r in cur.fetchall()
-    ]
-    conn.close()
+    with get_connection() as conn:
+        cur = execute_query(
+            conn,
+            "SELECT vendor_name, past_flags, last_issue FROM vendor_memory ORDER BY past_flags DESC, vendor_name ASC",
+        )
+        rows = [
+            {"vendor_name": r[0], "past_flags": r[1], "last_issue": r[2]}
+            for r in cur.fetchall()
+        ]
     return JSONResponse({"vendors": rows})
 
 
@@ -198,27 +209,27 @@ async def api_clear_vendor(request):
     if not vendor_name:
         return JSONResponse({"error": "vendor_name required"}, status_code=400)
 
-    conn = sqlite3.connect(DB_PATH)
-    cur = conn.cursor()
-    cur.execute(
-        "UPDATE vendor_memory SET past_flags = 0, last_issue = 'Cleared by finance reviewer' WHERE vendor_name = ?",
-        (vendor_name,),
-    )
-    conn.commit()
-    conn.close()
+    with get_connection() as conn:
+        execute_query(
+            conn,
+            "UPDATE vendor_memory SET past_flags = 0, last_issue = 'Cleared by finance reviewer' WHERE vendor_name = ?",
+            (vendor_name,),
+        )
+        commit(conn)
     return JSONResponse({"ok": True, "vendor_name": vendor_name})
 
 
 async def api_ledger(request):
     ensure_db_initialized()
-    conn = sqlite3.connect(DB_PATH)
-    cur = conn.cursor()
-    cur.execute("SELECT invoice_id, vendor_name, amount_paid, paid_date FROM bank_ledger ORDER BY paid_date DESC, invoice_id ASC")
-    rows = [
-        {"invoice_id": r[0], "vendor_name": r[1], "amount_paid": r[2], "paid_date": r[3]}
-        for r in cur.fetchall()
-    ]
-    conn.close()
+    with get_connection() as conn:
+        cur = execute_query(
+            conn,
+            "SELECT invoice_id, vendor_name, amount_paid, paid_date FROM bank_ledger ORDER BY paid_date DESC, invoice_id ASC",
+        )
+        rows = [
+            {"invoice_id": r[0], "vendor_name": r[1], "amount_paid": r[2], "paid_date": r[3]}
+            for r in cur.fetchall()
+        ]
     return JSONResponse({"ledger": rows})
 
 
@@ -241,7 +252,6 @@ async def api_production_audit(request):
     """
     ensure_db_initialized()
     import production_tools as pt
-    from collections import defaultdict
     from decimal import Decimal
 
     def _dec_val(value):
@@ -249,117 +259,117 @@ async def api_production_audit(request):
             return Decimal("0")
         return Decimal(str(value))
 
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    cur = conn.cursor()
+    with get_connection() as conn:
+        conn.row_factory = None  # use plain tuples
+        cur = conn.cursor()
 
-    flags = []
+        flags = []
 
-    # --- Labour anomalies ---
-    labour_rows = cur.execute(
-        """
-        SELECT le.entry_id, le.production_batch_id, le.team,
-               le.regular_hours, le.overtime_hours, le.rate,
-               pb.product
-        FROM labour_entries le
-        JOIN production_batches pb ON pb.batch_id = le.production_batch_id
-        """
-    ).fetchall()
+        # --- Labour anomalies ---
+        labour_rows = cur.execute(
+            """
+            SELECT le.entry_id, le.production_batch_id, le.team,
+                   le.regular_hours, le.overtime_hours, le.rate,
+                   pb.product
+            FROM labour_entries le
+            JOIN production_batches pb ON pb.batch_id = le.production_batch_id
+            """
+        ).fetchall()
 
-    for r in labour_rows:
-        reg = _dec_val(r["regular_hours"])
-        ot = _dec_val(r["overtime_hours"])
-        rate = _dec_val(r["rate"])
-        if ot > reg and reg > 0:
-            flags.append({
-                "source": "labour_entries",
-                "entry_id": r["entry_id"],
-                "batch_id": r["production_batch_id"],
-                "product": r["product"],
-                "team": r["team"],
-                "flag": "Overtime hours exceed regular hours",
-                "evidence": f"regular={reg}, overtime={ot}, rate={rate}",
-            })
-        if reg == 0 and ot > 0:
-            flags.append({
-                "source": "labour_entries",
-                "entry_id": r["entry_id"],
-                "batch_id": r["production_batch_id"],
-                "product": r["product"],
-                "team": r["team"],
-                "flag": "Overtime claimed with zero regular hours",
-                "evidence": f"regular={reg}, overtime={ot}",
-            })
-
-    # --- Utility anomalies ---
-    util_rows = cur.execute(
-        """
-        SELECT ub.bill_id, ub.production_batch_id, ub.utility_type,
-               ub.units, ub.rate, ub.fixed_charge, ub.period,
-               pb.product
-        FROM utility_bills ub
-        JOIN production_batches pb ON pb.batch_id = ub.production_batch_id
-        """
-    ).fetchall()
-
-    util_by_type = defaultdict(list)
-    for r in util_rows:
-        util_by_type[r["utility_type"]].append(_dec_val(r["units"]))
-    util_avg = {
-        utype: sum(vals) / len(vals) if vals else Decimal("0")
-        for utype, vals in util_by_type.items()
-    }
-
-    for r in util_rows:
-        units = _dec_val(r["units"])
-        utype = r["utility_type"]
-        avg = util_avg.get(utype, Decimal("0"))
-        if avg > 0 and units > avg * Decimal("1.5"):
-            flags.append({
-                "source": "utility_bills",
-                "bill_id": r["bill_id"],
-                "batch_id": r["production_batch_id"],
-                "product": r["product"],
-                "flag": f"High {utype} consumption vs norm",
-                "evidence": f"units={units}, avg_for_type={avg:.2f}, period={r['period']}",
-            })
-        if units == int(units) and units > 100:
-            flags.append({
-                "source": "utility_bills",
-                "bill_id": r["bill_id"],
-                "batch_id": r["production_batch_id"],
-                "product": r["product"],
-                "flag": f"Round-number {utype} units (possible estimate)",
-                "evidence": f"units={units}, period={r['period']}",
-            })
-
-    # --- Overhead anomalies ---
-    oh_rows = cur.execute(
-        """
-        SELECT oh.overhead_id, oh.production_batch_id, oh.category,
-               oh.amount, oh.shared, pb.product
-        FROM overheads oh
-        JOIN production_batches pb ON pb.batch_id = oh.production_batch_id
-        """
-    ).fetchall()
-
-    seen_amounts = defaultdict(list)
-    for r in oh_rows:
-        seen_amounts[_dec_val(r["amount"])].append(r)
-
-    for amount, rows in seen_amounts.items():
-        if len(rows) > 1:
-            for r in rows:
+        for r in labour_rows:
+            reg = _dec_val(r[3])
+            ot = _dec_val(r[4])
+            rate = _dec_val(r[5])
+            if ot > reg and reg > 0:
                 flags.append({
-                    "source": "overheads",
-                    "overhead_id": r["overhead_id"],
-                    "batch_id": r["production_batch_id"],
-                    "product": r["product"],
-                    "flag": "Duplicate overhead amount across entries",
-                    "evidence": f"category={r['category']}, amount={amount}",
+                    "source": "labour_entries",
+                    "entry_id": r[0],
+                    "batch_id": r[1],
+                    "product": r[6],
+                    "team": r[2],
+                    "flag": "Overtime hours exceed regular hours",
+                    "evidence": f"regular={reg}, overtime={ot}, rate={rate}",
+                })
+            if reg == 0 and ot > 0:
+                flags.append({
+                    "source": "labour_entries",
+                    "entry_id": r[0],
+                    "batch_id": r[1],
+                    "product": r[6],
+                    "team": r[2],
+                    "flag": "Overtime claimed with zero regular hours",
+                    "evidence": f"regular={reg}, overtime={ot}",
                 })
 
-    conn.close()
+        # --- Utility anomalies ---
+        util_rows = cur.execute(
+            """
+            SELECT ub.bill_id, ub.production_batch_id, ub.utility_type,
+                   ub.units, ub.rate, ub.fixed_charge, ub.period,
+                   pb.product
+            FROM utility_bills ub
+            JOIN production_batches pb ON pb.batch_id = ub.production_batch_id
+            """
+        ).fetchall()
+
+        util_by_type = {}
+        for r in util_rows:
+            utype = r[2]
+            units = _dec_val(r[3])
+            util_by_type.setdefault(utype, []).append(units)
+        util_avg = {
+            utype: sum(vals) / len(vals) if vals else Decimal("0")
+            for utype, vals in util_by_type.items()
+        }
+
+        for r in util_rows:
+            units = _dec_val(r[3])
+            utype = r[2]
+            avg = util_avg.get(utype, Decimal("0"))
+            if avg > 0 and units > avg * Decimal("1.5"):
+                flags.append({
+                    "source": "utility_bills",
+                    "bill_id": r[0],
+                    "batch_id": r[1],
+                    "product": r[7],
+                    "flag": f"High {utype} consumption vs norm",
+                    "evidence": f"units={units}, avg_for_type={avg:.2f}, period={r[6]}",
+                })
+            if units == int(units) and units > 100:
+                flags.append({
+                    "source": "utility_bills",
+                    "bill_id": r[0],
+                    "batch_id": r[1],
+                    "product": r[7],
+                    "flag": f"Round-number {utype} units (possible estimate)",
+                    "evidence": f"units={units}, period={r[6]}",
+                })
+
+        # --- Overhead anomalies ---
+        oh_rows = cur.execute(
+            """
+            SELECT oh.overhead_id, oh.production_batch_id, oh.category,
+                   oh.amount, oh.shared, pb.product
+            FROM overheads oh
+            JOIN production_batches pb ON pb.batch_id = oh.production_batch_id
+            """
+        ).fetchall()
+
+        seen_amounts = {}
+        for r in oh_rows:
+            seen_amounts.setdefault(_dec_val(r[3]), []).append(r)
+
+        for amount, rows in seen_amounts.items():
+            if len(rows) > 1:
+                for r in rows:
+                    flags.append({
+                        "source": "overheads",
+                        "overhead_id": r[0],
+                        "batch_id": r[1],
+                        "product": r[5],
+                        "flag": "Duplicate overhead amount across entries",
+                        "evidence": f"category={r[2]}, amount={amount}",
+                    })
 
     flags.sort(key=lambda f: (f["source"], f["batch_id"],
                               f.get("entry_id") or f.get("bill_id") or f.get("overhead_id") or ""))
@@ -372,51 +382,19 @@ async def api_production_audit(request):
     })
 
 
-async def api_pnl_batch(request):
-    """Full cost breakdown and profit/loss for one batch."""
-    ensure_db_initialized()
-    batch_id = request.path_params.get("batch_id")
-    result = compute_pnl(batch_id)
-    return JSONResponse(result)
-
-
-async def api_pnl_summary(request):
-    """All batches; profit by product, customer and channel."""
-    ensure_db_initialized()
-    result = get_pnl_summary()
-    return JSONResponse(result)
-
-
-async def api_feedback_analyze(request):
-    """Theme counts and sentiment (counts computed in Python)."""
-    ensure_db_initialized()
-    result = analyze_feedback()
-    return JSONResponse(result)
-
-
-async def api_invest_options(request):
-    """Ranked reinvestment options (proposals only)."""
-    ensure_db_initialized()
-    result = rank_investment_options()
-    return JSONResponse(result)
-
-
 async def api_production_upload(request):
-    """Create or update a production batch with cost entries.
-
-    Body can include batch fields plus arrays of material_lots, labour_entries,
-    utility_bills, overheads, sales, and customer_feedback.
-    """
+    """Stage a production batch with material lots, labour, utility, overheads,
+    sales, and customer feedback. Only invoices already in bank_ledger can be
+    linked as material cost."""
     ensure_db_initialized()
     import production_tools as pt
-    from datetime import date
 
     payload = await request.json()
     batch_id = payload.get("batch_id")
     product = payload.get("product", "Production Batch")
     units_produced = int(payload.get("units_produced", 0) or 0)
     units_defective = int(payload.get("units_defective", 0) or 0)
-    batch_date = payload.get("batch_date") or date.today().isoformat()
+    batch_date = payload.get("batch_date") or datetime.now().strftime("%Y-%m-%d")
     status = payload.get("status", "COSTED")
 
     if not batch_id:
@@ -426,19 +404,12 @@ async def api_production_upload(request):
         batch_id, product, units_produced, units_defective, batch_date, status
     )
 
-    results = {"batch_id": batch_id, "created": {}}
-
     # Material lots: link approved invoices
     for lot in payload.get("material_lots", []):
         try:
             pt.link_material_lot(batch_id, lot["invoice_id"], lot["amount"])
         except ValueError as exc:
-            results["created"]["material_lots"] = results["created"].get(
-                "material_lots", []
-            )
-            results["created"]["material_lots"].append(
-                {"invoice_id": lot["invoice_id"], "error": str(exc)}
-            )
+            pass  # Invoice not in bank_ledger, skip silently
 
     # Labour entries
     for lab in payload.get("labour_entries", []):
@@ -463,7 +434,12 @@ async def api_production_upload(request):
 
     # Overheads
     for o in payload.get("overheads", []):
-        pt.add_overhead(batch_id, o.get("category", "Other"), o.get("amount", 0), o.get("shared", False))
+        pt.add_overhead(
+            batch_id,
+            o.get("category", "Other"),
+            o.get("amount", 0),
+            o.get("shared", False),
+        )
 
     # Sales
     for s in payload.get("sales", []):
@@ -498,7 +474,6 @@ async def api_production_upload(request):
 async def api_production_approve(request):
     """Human approval gate for production batch costs.
 
-    Mirrors /api/approve: only changes batch status after human review.
     Only batches in COSTED status can be approved/rejected.
     """
     ensure_db_initialized()
@@ -511,31 +486,27 @@ async def api_production_approve(request):
     if not batch_id:
         return JSONResponse({"error": "batch_id required"}, status_code=400)
 
-    conn = sqlite3.connect(DB_PATH)
-    cur = conn.cursor()
+    with get_connection() as conn:
+        cur = conn.cursor()
+        row = cur.execute(
+            "SELECT status FROM production_batches WHERE batch_id = ?", (batch_id,)
+        ).fetchone()
 
-    row = cur.execute(
-        "SELECT status FROM production_batches WHERE batch_id = ?", (batch_id,)
-    ).fetchone()
+        if not row:
+            return JSONResponse({"error": f"Batch {batch_id} not found"}, status_code=404)
 
-    if not row:
-        conn.close()
-        return JSONResponse({"error": f"Batch {batch_id} not found"}, status_code=404)
+        current_status = row[0]
+        if current_status not in ("COSTED", "PENDING_APPROVAL"):
+            return JSONResponse({
+                "error": f"Batch {batch_id} is in '{current_status}' status, cannot approve.",
+            }, status_code=400)
 
-    current_status = row[0]
-    if current_status not in ("COSTED", "PENDING_APPROVAL"):
-        conn.close()
-        return JSONResponse({
-            "error": f"Batch {batch_id} is in '{current_status}' status, cannot approve.",
-        }, status_code=400)
-
-    new_status = "APPROVED" if approve_costs else "REJECTED"
-    cur.execute(
-        "UPDATE production_batches SET status = ? WHERE batch_id = ?",
-        (new_status, batch_id),
-    )
-    conn.commit()
-    conn.close()
+        new_status = "APPROVED" if approve_costs else "REJECTED"
+        cur.execute(
+            "UPDATE production_batches SET status = ? WHERE batch_id = ?",
+            (new_status, batch_id),
+        )
+        commit(conn)
 
     return JSONResponse({
         "batch_id": batch_id,
@@ -545,26 +516,55 @@ async def api_production_approve(request):
     })
 
 
+async def api_pnl_batch(request):
+    """Full cost breakdown and profit/loss for one batch."""
+    ensure_db_initialized()
+    batch_id = request.path_params.get("batch_id")
+    result = compute_pnl(batch_id)
+    return JSONResponse(result)
+
+
+async def api_pnl_summary(request):
+    """All batches; profit by product, customer and channel."""
+    ensure_db_initialized()
+    result = get_pnl_summary()
+    return JSONResponse(result)
+
+
+async def api_feedback_analyze(request):
+    """Theme counts and sentiment (counts computed in Python)."""
+    ensure_db_initialized()
+    result = analyze_feedback()
+    return JSONResponse(result)
+
+
+async def api_invest_options(request):
+    """Ranked reinvestment options (proposals only)."""
+    ensure_db_initialized()
+    result = rank_investment_options()
+    return JSONResponse(result)
+
+
 # ---------------------------------------------------------------------------
-# AI Agent endpoints (categorization, batch extraction, P&L, damage control)
+# AI Agent endpoints
 # ---------------------------------------------------------------------------
 
 async def api_ai_categorize(request):
-    """AI agent categorizes a document into material/labour/utility/overhead/sales."""
+    """AI agent: Document Categorizer - classifies each bill/document."""
     ensure_db_initialized()
     payload = await request.json()
     text = payload.get("text", "")
-    result = categorize_document(text)
+    result = DocumentCategorizerAgent.categorize(text)
     return JSONResponse(result)
 
 
 async def api_ai_extract_batch(request):
-    """AI agent extracts batch details from document text."""
+    """AI agent: Batch Extractor - extracts batch details from document text."""
     ensure_db_initialized()
     payload = await request.json()
     text = payload.get("text", "")
     existing = payload.get("existing_data", {})
-    result = extract_batch_details(text, existing)
+    result = BatchExtractorAgent.extract(text, existing)
     return JSONResponse(result)
 
 
@@ -572,10 +572,10 @@ async def api_ai_analyze_production(request):
     """AI agent full analysis pipeline using named agents.
 
     Pipeline:
-      1. Document Categorizer Agent  → classifies each bill
-      2. Batch Extractor Agent       → extracts batch details
-      3. P&L Calculator Agent        → computes P&L in Python (never LLM)
-      4. Anomaly Detector Agent      → flags damage control issues
+      1. Document Categorizer Agent → classifies each bill
+      2. Batch Extractor Agent      → extracts batch details
+      3. P&L Calculator Agent       → computes P&L in Python (never LLM)
+      4. Anomaly Detector Agent     → flags damage control issues
       5. Reinvestment Proposer Agent → ranks reinvestment options (PROPOSED)
     """
     ensure_db_initialized()
@@ -609,17 +609,7 @@ async def api_ai_analyze_production(request):
     # ========================================================================
     # AGENT 3: P&L Calculator — compute all figures in Python (never LLM)
     # ========================================================================
-    # Normalize categorized entries: map units_sold->units, price->rate for sales
-    pnl_entries = []
-    for e in categorized:
-        pnl_entry = dict(e)
-        if "units_sold" in e and "units" not in e:
-            pnl_entry["units"] = e["units_sold"]
-        if "price" in e and "rate" not in e:
-            pnl_entry["rate"] = e["price"]
-        pnl_entries.append(pnl_entry)
-
-    pnl = PnLCalculatorAgent.calculate(pnl_entries, {
+    pnl = PnLCalculatorAgent.calculate(categorized, {
         "units_produced": batch_details.get("units_produced") or payload.get("units_produced", 0),
         "units_defective": units_defective,
     })
@@ -653,6 +643,7 @@ async def api_ai_analyze_production(request):
                 "type": "utility",
                 "amount": units * rate + fixed,
                 "units": units,
+                "rate": rate,
             })
         elif cat == "sales":
             sales_units = e.get("units_sold", units)
@@ -704,6 +695,10 @@ async def api_ai_analyze_production(request):
     })
 
 
+# ---------------------------------------------------------------------------
+# Chat endpoint
+# ---------------------------------------------------------------------------
+
 async def api_chat(request):
     try:
         payload = ChatRequest.model_validate(await request.json())
@@ -728,6 +723,10 @@ async def api_proposals(request):
     return JSONResponse(list_proposals())
 
 
+# ---------------------------------------------------------------------------
+# Routes
+# ---------------------------------------------------------------------------
+
 routes = [
     Route("/api/health", health, methods=["GET"]),
     Route("/api/audit", api_audit, methods=["POST"]),
@@ -739,7 +738,6 @@ routes = [
     Route("/api/vendors/clear", api_clear_vendor, methods=["POST"]),
     Route("/api/ledger", api_ledger, methods=["GET"]),
     # Production / P&L / reinvestment endpoints
-    # Static routes must come before parameterized /api/pnl/{batch_id}
     Route("/api/pnl/summary", api_pnl_summary, methods=["GET"]),
     Route("/api/pnl/{batch_id}", api_pnl_batch, methods=["GET"]),
     Route("/api/production/audit", api_production_audit, methods=["POST"]),

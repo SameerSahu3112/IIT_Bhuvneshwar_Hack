@@ -5,13 +5,12 @@ The LLM never calculates anything; it only explains numbers returned here.
 """
 
 import os
-import sqlite3
 import uuid
 from collections import Counter
 from datetime import date, datetime
 from decimal import Decimal, ROUND_HALF_UP
 
-DB_PATH = os.getenv("LEDGERLENS_DB", "data/bank_ledger.db")
+from db import get_connection, execute_query, fetch_all, fetch_one, commit
 
 # Overtime multiplier config (default documented here). Change only in code,
 # never silently, and show the chosen value on every P&L report.
@@ -22,10 +21,6 @@ OVERTIME_MULTIPLIER = Decimal("1.5")
 OVERHEAD_ALLOCATION_RULE = "units_produced"
 
 TWOPLACES = Decimal("0.01")
-
-
-def _connect():
-    return sqlite3.connect(DB_PATH)
 
 
 def _dec(value):
@@ -70,27 +65,24 @@ def _new_id(prefix):
 
 
 # ---------------------------------------------------------------------------
-# Create / link operations (these are the only write paths; they create
-# PROPOSED rows or link approved invoices. Mutating cost data still requires
-# human approval via /api/approve-style endpoints in app.py.)
+# Create / link operations
 # ---------------------------------------------------------------------------
 
 def create_production_batch(batch_id, product, units_produced, units_defective,
                             batch_date, status="COSTED"):
     """Insert a production batch. Returns the batch id."""
-    conn = _connect()
-    cur = conn.cursor()
-    cur.execute(
-        """
-        INSERT OR REPLACE INTO production_batches
-            (batch_id, product, units_produced, units_defective, batch_date, status)
-        VALUES (?, ?, ?, ?, ?, ?)
-        """,
-        (batch_id, product, int(units_produced), int(units_defective),
-         batch_date, status),
-    )
-    conn.commit()
-    conn.close()
+    with get_connection() as conn:
+        cur = conn.cursor()
+        cur.execute(
+            """
+            INSERT OR REPLACE INTO production_batches
+                (batch_id, product, units_produced, units_defective, batch_date, status)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (batch_id, product, int(units_produced), int(units_defective),
+             batch_date, status),
+        )
+        commit(conn)
     return batch_id
 
 
@@ -101,30 +93,28 @@ def link_material_lot(production_batch_id, invoice_id, amount):
     linked. Returns the lot id or raises ValueError if the invoice is not
     approved/paid.
     """
-    conn = _connect()
-    cur = conn.cursor()
-    # Guard: only approved/paid invoices can be material cost.
-    row = cur.execute(
-        "SELECT invoice_id FROM bank_ledger WHERE invoice_id = ?",
-        (invoice_id,),
-    ).fetchone()
-    if not row:
-        conn.close()
-        raise ValueError(
-            f"Invoice {invoice_id} is not approved/paid in bank_ledger. "
-            "Only approved invoices can be linked as material cost."
+    with get_connection() as conn:
+        cur = conn.cursor()
+        # Guard: only approved/paid invoices can be material cost.
+        row = cur.execute(
+            "SELECT invoice_id FROM bank_ledger WHERE invoice_id = ?",
+            (invoice_id,),
+        ).fetchone()
+        if not row:
+            raise ValueError(
+                f"Invoice {invoice_id} is not approved/paid in bank_ledger. "
+                "Only approved invoices can be linked as material cost."
+            )
+        lot_id = _new_id("LOT")
+        cur.execute(
+            """
+            INSERT OR REPLACE INTO material_lots
+                (lot_id, production_batch_id, invoice_id, amount)
+            VALUES (?, ?, ?, ?)
+            """,
+            (lot_id, production_batch_id, invoice_id, float(_dec(amount))),
         )
-    lot_id = _new_id("LOT")
-    cur.execute(
-        """
-        INSERT OR REPLACE INTO material_lots
-            (lot_id, production_batch_id, invoice_id, amount)
-        VALUES (?, ?, ?, ?)
-        """,
-        (lot_id, production_batch_id, invoice_id, float(_dec(amount))),
-    )
-    conn.commit()
-    conn.close()
+        commit(conn)
     return lot_id
 
 
@@ -132,20 +122,19 @@ def add_labour_entry(production_batch_id, team, regular_hours, overtime_hours,
                      rate):
     """Add a labour entry for a batch."""
     entry_id = _new_id("LAB")
-    conn = _connect()
-    cur = conn.cursor()
-    cur.execute(
-        """
-        INSERT OR REPLACE INTO labour_entries
-            (entry_id, production_batch_id, team, regular_hours,
-             overtime_hours, rate)
-        VALUES (?, ?, ?, ?, ?, ?)
-        """,
-        (entry_id, production_batch_id, team, float(_dec(regular_hours)),
-         float(_dec(overtime_hours)), float(_dec(rate))),
-    )
-    conn.commit()
-    conn.close()
+    with get_connection() as conn:
+        cur = conn.cursor()
+        cur.execute(
+            """
+            INSERT OR REPLACE INTO labour_entries
+                (entry_id, production_batch_id, team, regular_hours,
+                 overtime_hours, rate)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (entry_id, production_batch_id, team, float(_dec(regular_hours)),
+             float(_dec(overtime_hours)), float(_dec(rate))),
+        )
+        commit(conn)
     return entry_id
 
 
@@ -153,39 +142,37 @@ def add_utility_bill(production_batch_id, utility_type, units, rate,
                      fixed_charge, period):
     """Add a utility bill for a batch."""
     bill_id = _new_id("UTL")
-    conn = _connect()
-    cur = conn.cursor()
-    cur.execute(
-        """
-        INSERT OR REPLACE INTO utility_bills
-            (bill_id, production_batch_id, utility_type, units, rate,
-             fixed_charge, period)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-        """,
-        (bill_id, production_batch_id, utility_type, float(_dec(units)),
-         float(_dec(rate)), float(_dec(fixed_charge)), period),
-    )
-    conn.commit()
-    conn.close()
+    with get_connection() as conn:
+        cur = conn.cursor()
+        cur.execute(
+            """
+            INSERT OR REPLACE INTO utility_bills
+                (bill_id, production_batch_id, utility_type, units, rate,
+                 fixed_charge, period)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (bill_id, production_batch_id, utility_type, float(_dec(units)),
+             float(_dec(rate)), float(_dec(fixed_charge)), period),
+        )
+        commit(conn)
     return bill_id
 
 
 def add_overhead(production_batch_id, category, amount, shared=False):
     """Add an overhead entry for a batch."""
     overhead_id = _new_id("OH")
-    conn = _connect()
-    cur = conn.cursor()
-    cur.execute(
-        """
-        INSERT OR REPLACE INTO overheads
-            (overhead_id, production_batch_id, category, amount, shared)
-        VALUES (?, ?, ?, ?, ?)
-        """,
-        (overhead_id, production_batch_id, category, float(_dec(amount)),
-         1 if shared else 0),
-    )
-    conn.commit()
-    conn.close()
+    with get_connection() as conn:
+        cur = conn.cursor()
+        cur.execute(
+            """
+            INSERT OR REPLACE INTO overheads
+                (overhead_id, production_batch_id, category, amount, shared)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (overhead_id, production_batch_id, category, float(_dec(amount)),
+             1 if shared else 0),
+        )
+        commit(conn)
     return overhead_id
 
 
@@ -193,38 +180,36 @@ def add_sale(production_batch_id, customer, units_sold, price, sale_date,
              channel):
     """Add a sale for a batch."""
     sale_id = _new_id("S")
-    conn = _connect()
-    cur = conn.cursor()
-    cur.execute(
-        """
-        INSERT OR REPLACE INTO sales
-            (sale_id, production_batch_id, customer, units_sold, price,
-             sale_date, channel)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-        """,
-        (sale_id, production_batch_id, customer, int(units_sold),
-         float(_dec(price)), sale_date, channel),
-    )
-    conn.commit()
-    conn.close()
+    with get_connection() as conn:
+        cur = conn.cursor()
+        cur.execute(
+            """
+            INSERT OR REPLACE INTO sales
+                (sale_id, production_batch_id, customer, units_sold, price,
+                 sale_date, channel)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (sale_id, production_batch_id, customer, int(units_sold),
+             float(_dec(price)), sale_date, channel),
+        )
+        commit(conn)
     return sale_id
 
 
 def add_customer_feedback(sale_id, rating, text, theme):
     """Add customer feedback for a sale."""
     feedback_id = _new_id("FB")
-    conn = _connect()
-    cur = conn.cursor()
-    cur.execute(
-        """
-        INSERT OR REPLACE INTO customer_feedback
-            (feedback_id, sale_id, rating, text, theme)
-        VALUES (?, ?, ?, ?, ?)
-        """,
-        (feedback_id, sale_id, int(rating), text, theme),
-    )
-    conn.commit()
-    conn.close()
+    with get_connection() as conn:
+        cur = conn.cursor()
+        cur.execute(
+            """
+            INSERT OR REPLACE INTO customer_feedback
+                (feedback_id, sale_id, rating, text, theme)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (feedback_id, sale_id, int(rating), text, theme),
+        )
+        commit(conn)
     return feedback_id
 
 
@@ -233,20 +218,19 @@ def create_investment_proposal(option, estimated_cost, expected_impact,
     """Create an investment proposal (PROPOSED status only)."""
     proposal_id = _new_id("INV")
     created_at = datetime.now().isoformat(timespec="seconds")
-    conn = _connect()
-    cur = conn.cursor()
-    cur.execute(
-        """
-        INSERT INTO investment_proposals
-            (proposal_id, option, estimated_cost, expected_impact,
-             status, created_at)
-        VALUES (?, ?, ?, ?, ?, ?)
-        """,
-        (proposal_id, option, float(_dec(estimated_cost)), expected_impact,
-         status, created_at),
-    )
-    conn.commit()
-    conn.close()
+    with get_connection() as conn:
+        cur = conn.cursor()
+        cur.execute(
+            """
+            INSERT INTO investment_proposals
+                (proposal_id, option, estimated_cost, expected_impact,
+                 status, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (proposal_id, option, float(_dec(estimated_cost)), expected_impact,
+             status, created_at),
+        )
+        commit(conn)
     return {
         "proposal_id": proposal_id,
         "option": option,
@@ -267,7 +251,11 @@ def _get_batch(cur, batch_id):
     ).fetchone()
     if not row:
         return None
-    return dict(row)
+    # Handle both dict (psycopg2 RealDictCursor) and tuple (sqlite3) rows
+    if isinstance(row, dict):
+        return row
+    columns = [desc[0] for desc in cur.description]
+    return dict(zip(columns, row))
 
 
 def _material_cost(cur, batch_id):
@@ -359,43 +347,40 @@ def compute_pnl(batch_id):
     All figures are Decimal-derived and returned as strings for JSON safety.
     Includes inputs used, allocation rule and batch ID for traceability.
     """
-    conn = _connect()
-    conn.row_factory = sqlite3.Row
-    cur = conn.cursor()
+    with get_connection() as conn:
+        conn.row_factory = None  # use plain tuples for speed
+        cur = conn.cursor()
 
-    batch = _get_batch(cur, batch_id)
-    if not batch:
-        conn.close()
-        return {"found": False, "batch_id": batch_id,
-                "message": "Production batch not found."}
+        batch = _get_batch(cur, batch_id)
+        if not batch:
+            return {"found": False, "batch_id": batch_id,
+                    "message": "Production batch not found."}
 
-    units_produced = int(batch["units_produced"])
-    units_defective = int(batch["units_defective"])
-    good_units = units_produced - units_defective
+        units_produced = int(batch["units_produced"])
+        units_defective = int(batch["units_defective"])
+        good_units = units_produced - units_defective
 
-    material_cost = _material_cost(cur, batch_id)
-    labour_cost = _labour_cost(cur, batch_id, OVERTIME_MULTIPLIER)
-    utility_cost = _utility_cost(cur, batch_id)
-    overhead_cost = _overhead_cost(cur, batch_id, shared_only=False)
+        material_cost = _material_cost(cur, batch_id)
+        labour_cost = _labour_cost(cur, batch_id, OVERTIME_MULTIPLIER)
+        utility_cost = _utility_cost(cur, batch_id)
+        overhead_cost = _overhead_cost(cur, batch_id, shared_only=False)
 
-    total_cost = material_cost + labour_cost + utility_cost + overhead_cost
-    cost_per_good_unit = (
-        total_cost / Decimal(str(good_units)) if good_units > 0
-        else Decimal("0")
-    )
+        total_cost = material_cost + labour_cost + utility_cost + overhead_cost
+        cost_per_good_unit = (
+            total_cost / Decimal(str(good_units)) if good_units > 0
+            else Decimal("0")
+        )
 
-    revenue = _revenue(cur, batch_id)
-    gross_profit = revenue - material_cost
-    net_profit = revenue - total_cost  # negative = loss, never clamped
-    margin_pct = (
-        net_profit / revenue * Decimal("100") if revenue > 0
-        else Decimal("0")
-    )
+        revenue = _revenue(cur, batch_id)
+        gross_profit = revenue - material_cost
+        net_profit = revenue - total_cost  # negative = loss, never clamped
+        margin_pct = (
+            net_profit / revenue * Decimal("100") if revenue > 0
+            else Decimal("0")
+        )
 
-    # Loss flag
-    is_loss = net_profit < 0
-
-    conn.close()
+        # Loss flag
+        is_loss = net_profit < 0
 
     result = {
         "found": True,
@@ -435,13 +420,12 @@ def compute_pnl(batch_id):
 
 def get_pnl_summary():
     """All batches; profit by product, customer and channel."""
-    conn = _connect()
-    conn.row_factory = sqlite3.Row
-    cur = conn.cursor()
+    with get_connection() as conn:
+        cur = conn.cursor()
 
-    batches = cur.execute(
-        "SELECT * FROM production_batches ORDER BY batch_id"
-    ).fetchall()
+        batches = cur.execute(
+            "SELECT * FROM production_batches ORDER BY batch_id"
+        ).fetchall()
 
     summary = []
     for batch in batches:
@@ -459,7 +443,6 @@ def get_pnl_summary():
             "is_loss": pnl["is_loss"],
             "good_units": pnl["good_units"],
         })
-    conn.close()
     return {"batches": summary, "count": len(summary)}
 
 
@@ -469,13 +452,12 @@ def get_pnl_summary():
 
 def analyze_feedback():
     """Count feedback themes in Python. Returns theme counts and ratings."""
-    conn = _connect()
-    conn.row_factory = sqlite3.Row
-    cur = conn.cursor()
+    with get_connection() as conn:
+        cur = conn.cursor()
 
-    feedback = cur.execute(
-        "SELECT rating, text, theme FROM customer_feedback"
-    ).fetchall()
+        feedback = cur.execute(
+            "SELECT rating, text, theme FROM customer_feedback"
+        ).fetchall()
 
     total = len(feedback)
     theme_counts = Counter()
@@ -490,8 +472,8 @@ def analyze_feedback():
         for theme, count in theme_counts.most_common()
     ]
 
-    conn.close()
     return {
+        "tool": "analyze_feedback",
         "total_feedback": total,
         "average_rating": str(_money(avg_rating)),
         "themes": themes,
@@ -508,17 +490,17 @@ def rank_investment_options():
 
     Returns proposals ranked deterministically for the same input.
     """
-    conn = _connect()
-    conn.row_factory = sqlite3.Row
-    cur = conn.cursor()
+    with get_connection() as conn:
+        cur = conn.cursor()
 
-    proposals = cur.execute(
-        "SELECT * FROM investment_proposals WHERE status = 'PROPOSED'"
-    ).fetchall()
+        proposals = cur.execute(
+            "SELECT * FROM investment_proposals WHERE status = 'PROPOSED'"
+        ).fetchall()
 
-    feedback = cur.execute(
-        "SELECT theme FROM customer_feedback"
-    ).fetchall()
+        feedback = cur.execute(
+            "SELECT theme FROM customer_feedback"
+        ).fetchall()
+
     total_feedback = len(feedback)
     theme_counts = Counter(row["theme"] for row in feedback)
 
@@ -572,8 +554,8 @@ def rank_investment_options():
     for idx, item in enumerate(ranked, start=1):
         item["rank"] = idx
 
-    conn.close()
     return {
+        "tool": "rank_investment_options",
         "options": ranked,
         "count": len(ranked),
         "disclaimer": "Decision aid only. Not a guaranteed return.",

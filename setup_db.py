@@ -1,5 +1,18 @@
 import os
+import sys
 import sqlite3
+import uuid
+from datetime import datetime
+from decimal import Decimal
+
+# Load environment variables from .env if present
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
+
+from neon_config import neon_config
 
 DB_PATH = os.getenv("LEDGERLENS_DB", "data/bank_ledger.db")
 
@@ -106,18 +119,57 @@ INVESTMENT_PROPOSALS = [
 OVERTIME_MULTIPLIER = 1.5
 
 
-def init_db(db_path=DB_PATH):
-    """Create the LedgerLens tables and seed synthetic demo data.
+# ---------------------------------------------------------------------------
+# Connection helpers
+# ---------------------------------------------------------------------------
 
-    Safe to run repeatedly: all seed writes use INSERT OR REPLACE.
-    """
-    parent = os.path.dirname(db_path)
-    if parent:
-        os.makedirs(parent, exist_ok=True)
+def _get_conn():
+    """Get a database connection based on DB_BACKEND setting."""
+    if neon_config.is_neon_enabled:
+        import psycopg2
+        from psycopg2.extras import RealDictCursor
+        params = neon_config.get_neon_connection_params()
+        return psycopg2.connect(**params)
+    else:
+        import sqlite3
+        parent = os.path.dirname(DB_PATH)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        conn = sqlite3.connect(DB_PATH)
+        conn.row_factory = sqlite3.Row
+        return conn
 
-    conn = sqlite3.connect(db_path)
+
+def _placeholder(conn):
+    """Return the parameter placeholder for the current backend."""
+    if neon_config.is_neon_enabled:
+        return "%s"
+    return "?"
+
+
+def _execute_many(conn, query, rows):
+    """Execute many rows with the correct placeholder for the backend."""
     cur = conn.cursor()
+    placeholder = _placeholder(conn)
+    pg_query = query.replace("?", placeholder)
+    cur.executemany(pg_query, rows)
+    return cur
 
+
+def _execute_one(conn, query, params=None):
+    """Execute one row with the correct placeholder for the backend."""
+    cur = conn.cursor()
+    placeholder = _placeholder(conn)
+    pg_query = query.replace("?", placeholder)
+    if params:
+        cur.execute(pg_query, params)
+    else:
+        cur.execute(pg_query)
+    return cur
+
+
+def _init_sqlite(cur):
+    """Create all tables in SQLite."""
     cur.execute("""
     CREATE TABLE IF NOT EXISTS bank_ledger (
         invoice_id TEXT PRIMARY KEY,
@@ -135,7 +187,6 @@ def init_db(db_path=DB_PATH):
     )
     """)
 
-    # Latest audit snapshot used by the read-only chat tools.
     cur.execute("""
     CREATE TABLE IF NOT EXISTS audit_findings (
         batch_id TEXT NOT NULL,
@@ -160,7 +211,6 @@ def init_db(db_path=DB_PATH):
     )
     """)
 
-    # Chat may create PROPOSAL rows only. It never writes to bank_ledger.
     cur.execute("""
     CREATE TABLE IF NOT EXISTS proposals (
         proposal_id TEXT PRIMARY KEY,
@@ -172,10 +222,7 @@ def init_db(db_path=DB_PATH):
     )
     """)
 
-    # ------------------------------------------------------------------
     # Production / P&L / reinvestment tables
-    # ------------------------------------------------------------------
-
     cur.execute("""
     CREATE TABLE IF NOT EXISTS production_batches (
         batch_id TEXT PRIMARY KEY,
@@ -268,20 +315,185 @@ def init_db(db_path=DB_PATH):
     )
     """)
 
-    # ------------------------------------------------------------------
-    # Seed existing tables
-    # ------------------------------------------------------------------
 
+def _init_neon(cur):
+    """Create all tables in Neon Postgres."""
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS bank_ledger (
+        invoice_id TEXT PRIMARY KEY,
+        vendor_name TEXT,
+        amount_paid DOUBLE PRECISION,
+        paid_date TEXT
+    )
+    """)
+
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS vendor_memory (
+        vendor_name TEXT PRIMARY KEY,
+        past_flags INTEGER,
+        last_issue TEXT
+    )
+    """)
+
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS audit_findings (
+        batch_id TEXT NOT NULL,
+        invoice_id TEXT NOT NULL,
+        vendor TEXT,
+        claimed_total DOUBLE PRECISION,
+        expected_total DOUBLE PRECISION,
+        status TEXT,
+        reasons TEXT,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (batch_id, invoice_id)
+    )
+    """)
+
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS loans (
+        loan_id TEXT PRIMARY KEY,
+        lender TEXT,
+        emi_amount DOUBLE PRECISION,
+        due_day INTEGER,
+        outstanding DOUBLE PRECISION
+    )
+    """)
+
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS proposals (
+        proposal_id TEXT PRIMARY KEY,
+        invoice_id TEXT NOT NULL,
+        vendor TEXT,
+        amount DOUBLE PRECISION,
+        status TEXT NOT NULL DEFAULT 'PROPOSED',
+        created_at TEXT NOT NULL
+    )
+    """)
+
+    # Production / P&L / reinvestment tables
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS production_batches (
+        batch_id TEXT PRIMARY KEY,
+        product TEXT NOT NULL,
+        units_produced INTEGER NOT NULL DEFAULT 0,
+        units_defective INTEGER NOT NULL DEFAULT 0,
+        batch_date TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'COSTED'
+    )
+    """)
+
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS material_lots (
+        lot_id TEXT PRIMARY KEY,
+        production_batch_id TEXT NOT NULL,
+        invoice_id TEXT NOT NULL,
+        amount DOUBLE PRECISION NOT NULL,
+        FOREIGN KEY (production_batch_id) REFERENCES production_batches(batch_id)
+    )
+    """)
+
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS labour_entries (
+        entry_id TEXT PRIMARY KEY,
+        production_batch_id TEXT NOT NULL,
+        team TEXT NOT NULL,
+        regular_hours DOUBLE PRECISION NOT NULL DEFAULT 0,
+        overtime_hours DOUBLE PRECISION NOT NULL DEFAULT 0,
+        rate DOUBLE PRECISION NOT NULL DEFAULT 0,
+        FOREIGN KEY (production_batch_id) REFERENCES production_batches(batch_id)
+    )
+    """)
+
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS utility_bills (
+        bill_id TEXT PRIMARY KEY,
+        production_batch_id TEXT NOT NULL,
+        utility_type TEXT NOT NULL,
+        units DOUBLE PRECISION NOT NULL DEFAULT 0,
+        rate DOUBLE PRECISION NOT NULL DEFAULT 0,
+        fixed_charge DOUBLE PRECISION NOT NULL DEFAULT 0,
+        period TEXT NOT NULL,
+        FOREIGN KEY (production_batch_id) REFERENCES production_batches(batch_id)
+    )
+    """)
+
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS overheads (
+        overhead_id TEXT PRIMARY KEY,
+        production_batch_id TEXT NOT NULL,
+        category TEXT NOT NULL,
+        amount DOUBLE PRECISION NOT NULL DEFAULT 0,
+        shared INTEGER NOT NULL DEFAULT 0,
+        FOREIGN KEY (production_batch_id) REFERENCES production_batches(batch_id)
+    )
+    """)
+
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS sales (
+        sale_id TEXT PRIMARY KEY,
+        production_batch_id TEXT NOT NULL,
+        customer TEXT NOT NULL,
+        units_sold INTEGER NOT NULL DEFAULT 0,
+        price DOUBLE PRECISION NOT NULL DEFAULT 0,
+        sale_date TEXT NOT NULL,
+        channel TEXT NOT NULL,
+        FOREIGN KEY (production_batch_id) REFERENCES production_batches(batch_id)
+    )
+    """)
+
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS customer_feedback (
+        feedback_id TEXT PRIMARY KEY,
+        sale_id TEXT NOT NULL,
+        rating INTEGER NOT NULL,
+        text TEXT NOT NULL,
+        theme TEXT NOT NULL,
+        FOREIGN KEY (sale_id) REFERENCES sales(sale_id)
+    )
+    """)
+
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS investment_proposals (
+        proposal_id TEXT PRIMARY KEY,
+        option TEXT NOT NULL,
+        estimated_cost DOUBLE PRECISION NOT NULL DEFAULT 0,
+        expected_impact TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'PROPOSED',
+        created_at TEXT NOT NULL
+    )
+    """)
+
+
+def init_db(db_path=DB_PATH):
+    """Create the LedgerLens tables and seed synthetic demo data.
+
+    Safe to run repeatedly: all seed writes use INSERT OR REPLACE (SQLite)
+    or INSERT ... ON CONFLICT (Neon Postgres).
+    """
+    if neon_config.is_neon_enabled:
+        return _init_neon_db()
+    else:
+        return _init_sqlite_db(db_path)
+
+
+def _init_sqlite_db(db_path):
+    """Initialize SQLite database."""
+    parent = os.path.dirname(db_path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+
+    conn = sqlite3.connect(db_path)
+    cur = conn.cursor()
+
+    _init_sqlite(cur)
+
+    # Seed existing tables
     cur.executemany(
         "INSERT OR REPLACE INTO bank_ledger VALUES (?, ?, ?, ?)",
         [
-            # Existing settled payouts
             ("INV-100", "PrintHub", 11800.0, "2026-11-28"),
             ("INV-102", "CloudHost", 4720.0, "2026-12-08"),
-            # Demo-batch duplicate: INV-2041 was already paid on 6 Dec.
             ("INV-2041", "Sharma Traders", 18400.0, "2026-12-06"),
-            # Synthetic earlier bills so vendor-history / price-drift questions
-            # have real rows to compare against.
             ("INV-090", "PrintHub", 9800.0, "2026-10-15"),
             ("INV-095", "PrintHub", 11500.0, "2026-11-10"),
             ("INV-080", "FastLogistics", 6200.0, "2026-10-20"),
@@ -310,7 +522,6 @@ def init_db(db_path=DB_PATH):
         ],
     )
 
-    # Snapshot for the demo batch shown by the frontend on first load.
     cur.executemany(
         """
         INSERT OR REPLACE INTO audit_findings
@@ -321,10 +532,7 @@ def init_db(db_path=DB_PATH):
         [(DEMO_BATCH_ID, *row, DEMO_FINDING_CREATED_AT) for row in DEMO_FINDINGS],
     )
 
-    # ------------------------------------------------------------------
-    # Seed production / P&L tables
-    # ------------------------------------------------------------------
-
+    # Seed production tables
     cur.executemany(
         """
         INSERT OR REPLACE INTO production_batches
@@ -340,10 +548,7 @@ def init_db(db_path=DB_PATH):
             (lot_id, production_batch_id, invoice_id, amount)
         VALUES (?, ?, ?, ?)
         """,
-        [
-            (f"LOT-{i:03d}", m[0], m[1], m[2])
-            for i, m in enumerate(MATERIAL_LOTS, start=1)
-        ],
+        [(f"LOT-{i:03d}", m[0], m[1], m[2]) for i, m in enumerate(MATERIAL_LOTS, start=1)],
     )
 
     cur.executemany(
@@ -352,10 +557,7 @@ def init_db(db_path=DB_PATH):
             (entry_id, production_batch_id, team, regular_hours, overtime_hours, rate)
         VALUES (?, ?, ?, ?, ?, ?)
         """,
-        [
-            (f"LAB-{i:03d}", l[0], l[1], l[2], l[3], l[4])
-            for i, l in enumerate(LABOUR_ENTRIES, start=1)
-        ],
+        [(f"LAB-{i:03d}", l[0], l[1], l[2], l[3], l[4]) for i, l in enumerate(LABOUR_ENTRIES, start=1)],
     )
 
     cur.executemany(
@@ -364,10 +566,7 @@ def init_db(db_path=DB_PATH):
             (bill_id, production_batch_id, utility_type, units, rate, fixed_charge, period)
         VALUES (?, ?, ?, ?, ?, ?, ?)
         """,
-        [
-            (f"UTL-{i:03d}", u[0], u[1], u[2], u[3], u[4], u[5])
-            for i, u in enumerate(UTILITY_BILLS, start=1)
-        ],
+        [(f"UTL-{i:03d}", u[0], u[1], u[2], u[3], u[4], u[5]) for i, u in enumerate(UTILITY_BILLS, start=1)],
     )
 
     cur.executemany(
@@ -376,10 +575,7 @@ def init_db(db_path=DB_PATH):
             (overhead_id, production_batch_id, category, amount, shared)
         VALUES (?, ?, ?, ?, ?)
         """,
-        [
-            (f"OH-{i:03d}", o[0], o[1], o[2], o[3])
-            for i, o in enumerate(OVERHEADS, start=1)
-        ],
+        [(f"OH-{i:03d}", o[0], o[1], o[2], o[3]) for i, o in enumerate(OVERHEADS, start=1)],
     )
 
     cur.executemany(
@@ -388,10 +584,7 @@ def init_db(db_path=DB_PATH):
             (sale_id, production_batch_id, customer, units_sold, price, sale_date, channel)
         VALUES (?, ?, ?, ?, ?, ?, ?)
         """,
-        [
-            (f"S-2026-{i:03d}", s[0], s[1], s[2], s[3], s[4], s[5])
-            for i, s in enumerate(SALES, start=1)
-        ],
+        [(f"S-2026-{i:03d}", s[0], s[1], s[2], s[3], s[4], s[5]) for i, s in enumerate(SALES, start=1)],
     )
 
     cur.executemany(
@@ -400,10 +593,7 @@ def init_db(db_path=DB_PATH):
             (feedback_id, sale_id, rating, text, theme)
         VALUES (?, ?, ?, ?, ?)
         """,
-        [
-            (f"FB-{i:03d}", f[0], f[1], f[2], f[3])
-            for i, f in enumerate(CUSTOMER_FEEDBACK, start=1)
-        ],
+        [(f"FB-{i:03d}", f[0], f[1], f[2], f[3]) for i, f in enumerate(CUSTOMER_FEEDBACK, start=1)],
     )
 
     cur.executemany(
@@ -412,10 +602,7 @@ def init_db(db_path=DB_PATH):
             (proposal_id, option, estimated_cost, expected_impact, status, created_at)
         VALUES (?, ?, ?, ?, ?, ?)
         """,
-        [
-            (f"INV-{i:03d}", p[0], p[1], p[2], p[3], DEMO_FINDING_CREATED_AT)
-            for i, p in enumerate(INVESTMENT_PROPOSALS, start=1)
-        ],
+        [(f"INV-{i:03d}", p[0], p[1], p[2], p[3], DEMO_FINDING_CREATED_AT) for i, p in enumerate(INVESTMENT_PROPOSALS, start=1)],
     )
 
     conn.commit()
@@ -423,7 +610,150 @@ def init_db(db_path=DB_PATH):
     return db_path
 
 
+def _init_neon_db():
+    """Initialize Neon Postgres database."""
+    conn = _get_conn()
+    cur = conn.cursor()
+
+    _init_neon(cur)
+
+    # Seed existing tables
+    cur.executemany(
+        "INSERT INTO bank_ledger VALUES (%s, %s, %s, %s) ON CONFLICT (invoice_id) DO UPDATE SET vendor_name=EXCLUDED.vendor_name, amount_paid=EXCLUDED.amount_paid, paid_date=EXCLUDED.paid_date",
+        [
+            ("INV-100", "PrintHub", 11800.0, "2026-11-28"),
+            ("INV-102", "CloudHost", 4720.0, "2026-12-08"),
+            ("INV-2041", "Sharma Traders", 18400.0, "2026-12-06"),
+            ("INV-090", "PrintHub", 9800.0, "2026-10-15"),
+            ("INV-095", "PrintHub", 11500.0, "2026-11-10"),
+            ("INV-080", "FastLogistics", 6200.0, "2026-10-20"),
+            ("INV-085", "FastLogistics", 7100.0, "2026-11-05"),
+            ("INV-070", "PaperWorks", 4400.0, "2026-10-12"),
+            ("INV-060", "CloudHost", 3540.0, "2026-10-01"),
+            ("INV-050", "AlphaTech", 16000.0, "2026-09-15"),
+        ],
+    )
+
+    cur.executemany(
+        "INSERT INTO vendor_memory VALUES (%s, %s, %s) ON CONFLICT (vendor_name) DO UPDATE SET past_flags=EXCLUDED.past_flags, last_issue=EXCLUDED.last_issue",
+        [
+            ("FastLogistics", 2, "Repeated GST overcharge in Nov 2026"),
+            ("Sharma Traders", 2, "Duplicate invoice INV-2041 (₹18,400) · 12 Dec 2026"),
+            ("Kaveri Cloud Services", 1, "GST math overcharge (+₹2,000) · 12 Dec 2026"),
+            ("BluePeak Telecom", 0, "No issues recorded"),
+        ],
+    )
+
+    cur.executemany(
+        "INSERT INTO loans VALUES (%s, %s, %s, %s, %s) ON CONFLICT (loan_id) DO UPDATE SET lender=EXCLUDED.lender, emi_amount=EXCLUDED.emi_amount, due_day=EXCLUDED.due_day, outstanding=EXCLUDED.outstanding",
+        [
+            ("LOAN-001", "HDFC Bank Business Loan", 18500.0, 5, 240000.0),
+            ("LOAN-002", "ICICI Equipment Loan", 12750.0, 20, 105000.0),
+        ],
+    )
+
+    cur.executemany(
+        """
+        INSERT INTO audit_findings
+            (batch_id, invoice_id, vendor, claimed_total, expected_total,
+             status, reasons, created_at)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (batch_id, invoice_id) DO UPDATE SET vendor=EXCLUDED.vendor, claimed_total=EXCLUDED.claimed_total, expected_total=EXCLUDED.expected_total, status=EXCLUDED.status, reasons=EXCLUDED.reasons, created_at=EXCLUDED.created_at
+        """,
+        [(DEMO_BATCH_ID, *row, DEMO_FINDING_CREATED_AT) for row in DEMO_FINDINGS],
+    )
+
+    # Seed production tables
+    cur.executemany(
+        """
+        INSERT INTO production_batches
+            (batch_id, product, units_produced, units_defective, batch_date, status)
+        VALUES (%s, %s, %s, %s, %s, %s)
+        ON CONFLICT (batch_id) DO UPDATE SET product=EXCLUDED.product, units_produced=EXCLUDED.units_produced, units_defective=EXCLUDED.units_defective, batch_date=EXCLUDED.batch_date, status=EXCLUDED.status
+        """,
+        [(b[0], b[1], b[2], b[3], b[4], 'COSTED') for b in PRODUCTION_BATCHES],
+    )
+
+    cur.executemany(
+        """
+        INSERT INTO material_lots
+            (lot_id, production_batch_id, invoice_id, amount)
+        VALUES (%s, %s, %s, %s)
+        ON CONFLICT (lot_id) DO UPDATE SET production_batch_id=EXCLUDED.production_batch_id, invoice_id=EXCLUDED.invoice_id, amount=EXCLUDED.amount
+        """,
+        [(f"LOT-{i:03d}", m[0], m[1], m[2]) for i, m in enumerate(MATERIAL_LOTS, start=1)],
+    )
+
+    cur.executemany(
+        """
+        INSERT INTO labour_entries
+            (entry_id, production_batch_id, team, regular_hours, overtime_hours, rate)
+        VALUES (%s, %s, %s, %s, %s, %s)
+        ON CONFLICT (entry_id) DO UPDATE SET production_batch_id=EXCLUDED.production_batch_id, team=EXCLUDED.team, regular_hours=EXCLUDED.regular_hours, overtime_hours=EXCLUDED.overtime_hours, rate=EXCLUDED.rate
+        """,
+        [(f"LAB-{i:03d}", l[0], l[1], l[2], l[3], l[4]) for i, l in enumerate(LABOUR_ENTRIES, start=1)],
+    )
+
+    cur.executemany(
+        """
+        INSERT INTO utility_bills
+            (bill_id, production_batch_id, utility_type, units, rate, fixed_charge, period)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (bill_id) DO UPDATE SET production_batch_id=EXCLUDED.production_batch_id, utility_type=EXCLUDED.utility_type, units=EXCLUDED.units, rate=EXCLUDED.rate, fixed_charge=EXCLUDED.fixed_charge, period=EXCLUDED.period
+        """,
+        [(f"UTL-{i:03d}", u[0], u[1], u[2], u[3], u[4], u[5]) for i, u in enumerate(UTILITY_BILLS, start=1)],
+    )
+
+    cur.executemany(
+        """
+        INSERT INTO overheads
+            (overhead_id, production_batch_id, category, amount, shared)
+        VALUES (%s, %s, %s, %s, %s)
+        ON CONFLICT (overhead_id) DO UPDATE SET production_batch_id=EXCLUDED.production_batch_id, category=EXCLUDED.category, amount=EXCLUDED.amount, shared=EXCLUDED.shared
+        """,
+        [(f"OH-{i:03d}", o[0], o[1], o[2], o[3]) for i, o in enumerate(OVERHEADS, start=1)],
+    )
+
+    cur.executemany(
+        """
+        INSERT INTO sales
+            (sale_id, production_batch_id, customer, units_sold, price, sale_date, channel)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (sale_id) DO UPDATE SET production_batch_id=EXCLUDED.production_batch_id, customer=EXCLUDED.customer, units_sold=EXCLUDED.units_sold, price=EXCLUDED.price, sale_date=EXCLUDED.sale_date, channel=EXCLUDED.channel
+        """,
+        [(f"S-2026-{i:03d}", s[0], s[1], s[2], s[3], s[4], s[5]) for i, s in enumerate(SALES, start=1)],
+    )
+
+    cur.executemany(
+        """
+        INSERT INTO customer_feedback
+            (feedback_id, sale_id, rating, text, theme)
+        VALUES (%s, %s, %s, %s, %s)
+        ON CONFLICT (feedback_id) DO UPDATE SET sale_id=EXCLUDED.sale_id, rating=EXCLUDED.rating, text=EXCLUDED.text, theme=EXCLUDED.theme
+        """,
+        [(f"FB-{i:03d}", f[0], f[1], f[2], f[3]) for i, f in enumerate(CUSTOMER_FEEDBACK, start=1)],
+    )
+
+    cur.executemany(
+        """
+        INSERT INTO investment_proposals
+            (proposal_id, option, estimated_cost, expected_impact, status, created_at)
+        VALUES (%s, %s, %s, %s, %s, %s)
+        ON CONFLICT (proposal_id) DO UPDATE SET option=EXCLUDED.option, estimated_cost=EXCLUDED.estimated_cost, expected_impact=EXCLUDED.expected_impact, status=EXCLUDED.status, created_at=EXCLUDED.created_at
+        """,
+        [(f"INV-{i:03d}", p[0], p[1], p[2], p[3], DEMO_FINDING_CREATED_AT) for i, p in enumerate(INVESTMENT_PROPOSALS, start=1)],
+    )
+
+    conn.commit()
+    cur.close()
+    conn.close()
+    return neon_config.database_url or DB_PATH
+
+
 init_db()
 
 if __name__ == "__main__":
-    print(f"Created {DB_PATH} successfully!")
+    if neon_config.is_neon_enabled:
+        print(f"Created Neon database: {neon_config.database_url}")
+    else:
+        print(f"Created {DB_PATH} successfully!")
