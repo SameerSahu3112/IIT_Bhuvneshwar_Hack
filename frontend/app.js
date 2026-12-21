@@ -58,7 +58,8 @@ function showToast(msg, icon = 'check_circle', iconClass = 'text-clean') {
 
 async function checkBackend() {
   const badge = document.getElementById('backend-status');
-  const statusText = document.getElementById('backend-status-text');
+  const badgeText = document.getElementById('backend-status-text');
+  const banner = document.getElementById('backend-status-banner');
   
   try {
     const resp = await fetch(`${API_BASE}/api/health`, {
@@ -71,6 +72,7 @@ async function checkBackend() {
       badge.className = 'w-3 h-3 rounded-full bg-green-500';
       badgeText.textContent = 'Backend Connected';
       badgeText.className = 'text-green-600';
+      banner.hidden = true;
       return true;
     } else {
       throw new Error('Backend returned ' + resp.status);
@@ -81,6 +83,7 @@ async function checkBackend() {
     badge.className = 'w-3 h-3 rounded-full bg-red-500';
     badgeText.textContent = 'Backend Disconnected';
     badgeText.className = 'text-red-600';
+    banner.hidden = false;
     return false;
   }
 }
@@ -115,6 +118,7 @@ function navigateTo(viewName) {
 // ============================================================================
 
 function renderVendorAuditView() {
+  const dropzone = document.getElementById('vendor-dropzone');
   const stagedPreview = document.getElementById('vendor-staged-preview');
   const stagedFilename = document.getElementById('vendor-staged-filename');
   const stagedSummary = document.getElementById('vendor-staged-summary');
@@ -220,7 +224,7 @@ async function runVendorAudit() {
   btn.disabled = true;
 
   try {
-    const resp = await fetch(API_BASE + '/api/audit', {
+    const resp = await fetch(`${API_BASE}/api/audit`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ source: 'workspace' }),
@@ -334,7 +338,7 @@ function renderVendorAuditResults() {
       return;
     }
     try {
-      const resp = await fetch(API_BASE + '/api/approve', {
+      const resp = await fetch(`${API_BASE}/api/approve`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -484,7 +488,7 @@ async function runAIAnalysis() {
   btn.disabled = true;
 
   try {
-    const resp = await fetch(API_BASE + '/api/ai/analyze-production', {
+    const resp = await fetch(`${API_BASE}/api/ai/analyze-production`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -672,7 +676,7 @@ async function submitProductionApproval(approve) {
   btn.disabled = true;
 
   try {
-    const resp = await fetch(API_BASE + '/api/production/approve', {
+    const resp = await fetch(`${API_BASE}/api/production/approve`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ batch_id: state.productionBatchId, approve_costs: approve }),
@@ -776,7 +780,6 @@ function renderProductionReport() {
 // VENDOR REPORT
 // ============================================================================
 function renderVendorReportView() {
-  // Placeholder - vendor report view
   const content = document.getElementById('vendor-report-content');
   if (content) {
     content.innerHTML = `

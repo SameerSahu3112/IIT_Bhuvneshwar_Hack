@@ -168,7 +168,7 @@ globalThis.tailwind.config = {
     <div id="backend-status-banner" class="hidden bg-error-container/50 border border-error/30 rounded-lg p-4 mb-6 flex items-start gap-3">
       <span class="material-symbols-outlined text-[20px] text-error mt-0.5" aria-hidden="true">error</span>
       <div>
-        <h3 class="font-title text-title-sm text-error">Backend Connection Failed</h3>
+        <h3 class="font-title text-title-sm text-error mb-1">Backend Connection Failed</h3>
         <p class="font-body text-body-sm text-on-surface-variant">LedgerLens cannot reach the backend API. Please check:</p>
         <ul class="font-body text-body-sm text-on-surface-variant ml-4 mt-1 list-disc space-y-1">
           <li>Is the backend server running?</li>
@@ -283,48 +283,6 @@ globalThis.tailwind.config = {
       <!-- =================================================================== -->
       <!-- VENDOR INVOICE AUDIT - UPLOAD                                      -->
       <!-- =================================================================== -->
-      <section id="view-vendor-upload" data-view="vendor-upload" hidden class="view-enter flex flex-col gap-6">
-        <div class="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 class="font-headline text-display-lg-mobile lg:text-display-lg text-on-surface">Upload Vendor Invoice Batch</h1>
-            <p class="font-body text-body-md text-on-surface-variant max-w-prose text-pretty">
-              Stage your payout CSV before bank release. LedgerLens verifies math, GST, and bank ledger history without moving funds.
-            </p>
-          </div>
-          <button type="button" data-nav="landing" class="inline-flex items-center gap-2 px-4 py-2 rounded bg-surface-card text-primary border border-outline-variant hover:bg-surface-container-low font-label text-label-lg transition-colors cursor-pointer">
-            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">arrow_back</span>
-            Back to Home
-          </button>
-        </div>
-
-        <div class="lg:col-span-12">
-          <label id="vendor-dropzone" for="vendor-csv-file" class="flex flex-col items-center justify-center text-center border-2 border-dashed border-outline-variant hover:border-primary bg-surface-container-low/60 rounded-lg px-6 py-12 cursor-pointer transition-all duration-state-change">
-            <input id="vendor-csv-file" type="file" accept=".csv" class="sr-only">
-            <span class="inline-flex items-center justify-center w-14 h-14 rounded-full bg-surface-card border border-outline-variant text-primary mb-4 shadow-sm">
-              <span class="material-symbols-outlined text-[28px]" aria-hidden="true">upload_file</span>
-            </span>
-            <span id="vendor-dropzone-title" class="font-headline text-headline-md text-on-surface mb-1">Drop invoices.csv here</span>
-            <span id="vendor-dropzone-subtitle" class="font-body text-body-md text-on-surface-variant mb-4">
-              Or click to browse UTF-8 CSV exports
-            </span>
-          </label>
-        </div>
-
-        <div class="mt-6 flex justify-end">
-          <button id="load-demo-vendor-btn" type="button" class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded bg-surface-card text-primary border border-outline-variant hover:bg-surface-container-low transition-colors cursor-pointer">
-            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">dataset</span>
-            <span class="font-label text-label-lg">Load Demo Batch</span>
-          </button>
-          <button id="run-vendor-audit-btn" type="button" class="cta-pulse inline-flex items-center justify-center gap-2 px-6 py-3 rounded bg-crimson text-on-crimson hover:bg-crimson-hover shadow-sm cursor-pointer">
-            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">play_arrow</span>
-            <span class="font-label text-label-lg">Run Audit</span>
-          </button>
-        </div>
-      </section>
-
-      <!-- =================================================================== -->
-      <!-- VENDOR INVOICE AUDIT - AUDIT                                       -->
-      <!-- =================================================================== -->
       <section id="view-vendor-audit" data-view="vendor-audit" hidden class="view-enter flex flex-col gap-6">
         <div class="flex flex-wrap items-center justify-between gap-4">
           <div>
@@ -391,7 +349,7 @@ globalThis.tailwind.config = {
                 <h2 class="font-headline text-headline-sm text-on-surface">Vendor Invoices</h2>
                 <span class="material-symbols-outlined text-[20px] text-primary" aria-hidden="true">receipt</span>
               </header>
-              <div id="vendor-list" class="flex flex-col gap-2 max-h-96 overflow-y-auto border border-outline-variant rounded p-3 bg-surface">
+              <div id="vendor-list" class="flex flex-col gap-2 max-h-48 overflow-y-auto border border-outline-variant rounded p-3 bg-surface">
                 <!-- Populated dynamically -->
               </div>
             </div>
@@ -433,7 +391,8 @@ globalThis.tailwind.config = {
           <div>
             <h3 class="font-title text-title-sm text-ai mb-1">AI Agent Active</h3>
             <p class="font-body text-body-sm text-on-surface-variant">
-              The AI agent will auto-categorize bills, extract batch details, compute P&L, and flag anomalies.
+              The AI agent will auto-categorize bills, extract batch details,
+              compute P&L, and flag anomalies for your review.
             </p>
           </div>
         </div>
@@ -447,7 +406,8 @@ globalThis.tailwind.config = {
                 <span class="material-symbols-outlined text-[20px] text-ai" aria-hidden="true">upload</span>
               </div>
               <p class="font-body text-body-sm text-on-surface-variant">
-                Upload bills. The AI agent will categorize entries, extract batch details, and prepare cost breakdown.
+                Upload bills. The AI agent will categorize entries,
+                extract batch details, and prepare the cost breakdown.
               </p>
 
               <label id="prod-csv-dropzone" for="prod-csv-file-input" class="flex flex-col items-center justify-center text-center border-2 border-dashed border-outline-variant hover:border-ai bg-surface-container-low/40 rounded-lg px-6 py-10 cursor-pointer transition-all duration-state-change group">
@@ -512,75 +472,76 @@ globalThis.tailwind.config = {
                 </div>
               </div>
             </div>
+
+            <!-- Right: P&L + Anomalies + Reinvestment -->
+            <div class="lg:col-span-5 flex flex-col gap-6">
+              <div id="ai-pnl-section" hidden class="bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col gap-4">
+                <h2 class="font-headline text-headline-sm text-on-surface">Profit & Loss</h2>
+                <div class="grid grid-cols-2 gap-4">
+                  <article class="p-3 rounded-md border border-outline-variant bg-surface-container-low/40">
+                    <span class="font-label text-label-sm text-on-surface-variant">Revenue</span>
+                    <p class="font-title text-title-sm text-on-surface tabular-nums" id="pnl-revenue">₹0</p>
+                  </article>
+                  <article class="p-3 rounded-md border border-outline-variant bg-warning-container/40">
+                    <span class="font-label text-label-sm text-on-surface-variant">Total Cost</span>
+                    <p class="font-title text-title-sm text-on-surface tabular-nums" id="pnl-cost">₹0</p>
+                  </article>
+                  <article class="p-3 rounded-md border border-outline-variant bg-surface-container-low/40">
+                    <span class="font-label text-label-sm text-on-surface-variant">Net Profit / Loss</span>
+                    <p class="font-title text-title-sm text-on-surface tabular-nums" id="pnl-net">₹0</p>
+                  </article>
+                  <article class="p-3 rounded-md border border-outline-variant bg-surface-container-low/40">
+                    <span class="font-label text-label-sm text-on-surface-variant">Margin %</span>
+                    <p class="font-title text-title-sm text-on-surface tabular-nums" id="pnl-margin">0%</p>
+                  </article>
+                </div>
+              </div>
+
+              <div id="ai-anomaly-section" hidden class="bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col gap-4">
+                <div class="flex items-center justify-between gap-2">
+                  <h2 class="font-headline text-headline-sm text-on-surface">Anomaly Detection (Damage Control)</h2>
+                  <span id="ai-anomaly-count" class="font-mono text-mono-sm text-on-surface-variant">0 flags</span>
+                </div>
+                <ul id="ai-anomaly-list" class="space-y-2">
+                  <!-- Populated dynamically -->
+                </ul>
+              </div>
+
+              <div id="ai-reinvest-section" hidden class="bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col gap-4">
+                <div class="flex items-center justify-between gap-2">
+                  <h2 class="font-headline text-headline-sm text-on-surface">Reinvestment Options</h2>
+                  <span class="font-body text-body-xs text-on-policy-container policy-container" style="background:rgba(137,82,0,0.1);padding:2px 8px;border-radius:6px">Decision aid only. Not a guaranteed return.</span>
+                </div>
+                <div id="ai-reinvest-list" class="space-y-2">
+                  <!-- Populated dynamically -->
+                </div>
+              </div>
+
+              <div id="ai-approval-section" hidden class="bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col gap-4">
+                <h2 class="font-headline text-headline-sm text-on-surface">Human Approval</h2>
+                <p class="font-body text-body-sm text-on-surface-variant">Review AI analysis above. Approve to lock costs and proceed to report.</p>
+                <div class="flex flex-col sm:flex-row gap-3">
+                  <button id="ai-approve-btn" type="button" class="px-4 py-2.5 rounded bg-clean text-on-clean hover:bg-clean-container text-on-clean-container font-label text-label-lg transition-colors shadow-sm cursor-pointer flex items-center justify-center gap-2">
+                    <span class="material-symbols-outlined text-[18px]" aria-hidden="true">check</span>
+                    Approve Costs
+                  </button>
+                  <button id="ai-reject-btn" type="button" class="px-4 py-2.5 rounded bg-error text-on-error hover:bg-error-container text-on-error-container font-label text-label-lg transition-colors shadow-sm cursor-pointer flex items-center justify-center gap-2">
+                    <span class="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
+                    Reject
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Production Report -->
+            <div id="prod-report-section" hidden class="mt-8">
+              <h2 class="font-headline text-headline-md text-on-surface mb-4">Production P&L Report</h2>
+              <div id="prod-report-content"></div>
+            </div>
           </div>
-
-          <!-- Right: P&L + Anomalies + Reinvestment -->
-          <div class="lg:col-span-5 flex flex-col gap-6">
-            <div id="ai-pnl-section" hidden class="bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col gap-4">
-              <h2 class="font-headline text-headline-sm text-on-surface">Profit & Loss</h2>
-              <div class="grid grid-cols-2 gap-4">
-                <article class="p-3 rounded-md border border-outline-variant bg-surface-container-low/40">
-                  <span class="font-label text-label-sm text-on-surface-variant">Revenue</span>
-                  <p class="font-title text-title-sm text-on-surface tabular-nums" id="pnl-revenue">₹0</p>
-                </article>
-                <article class="p-3 rounded-md border border-outline-variant bg-warning-container/40">
-                  <span class="font-label text-label-sm text-on-surface-variant">Total Cost</span>
-                  <p class="font-title text-title-sm text-on-surface tabular-nums" id="pnl-cost">₹0</p>
-                </article>
-                <article class="p-3 rounded-md border border-outline-variant bg-surface-container-low/40">
-                  <span class="font-label text-label-sm text-on-surface-variant">Net Profit / Loss</span>
-                  <p class="font-title text-title-sm text-on-surface tabular-nums" id="pnl-net">₹0</p>
-                </article>
-                <article class="p-3 rounded-md border border-outline-variant bg-surface-container-low/40">
-                  <span class="font-label text-label-sm text-on-surface-variant">Margin %</span>
-                  <p class="font-title text-title-sm text-on-surface tabular-nums" id="pnl-margin">0%</p>
-                </article>
-              </div>
-            </div>
-
-            <div id="ai-anomaly-section" hidden class="bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col gap-4">
-              <div class="flex items-center justify-between gap-2">
-                <h2 class="font-headline text-headline-sm text-on-surface">Anomaly Detection (Damage Control)</h2>
-                <span id="ai-anomaly-count" class="font-mono text-mono-sm text-on-surface-variant">0 flags</span>
-              </div>
-              <ul id="ai-anomaly-list" class="space-y-2">
-                <!-- Populated dynamically -->
-              </ul>
-            </div>
-
-            <div id="ai-reinvest-section" hidden class="bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col gap-4">
-              <div class="flex items-center justify-between gap-2">
-                <h2 class="font-headline text-headline-sm text-on-surface">Reinvestment Options</h2>
-                <span class="font-body text-body-xs text-on-policy-container policy-container" style="background:rgba(137,82,0,0.1);padding:2px 8px;border-radius:6px">Decision aid only. Not a guaranteed return.</span>
-              </div>
-              <div id="ai-reinvest-list" class="space-y-2">
-                <!-- Populated dynamically -->
-              </div>
-            </div>
-
-            <div id="ai-approval-section" hidden class="bg-surface-card rounded-lg border border-outline-variant p-6 shadow-[0_2px_10px_rgba(31,47,87,0.05)] flex flex-col gap-4">
-              <h2 class="font-headline text-headline-sm text-on-surface">Human Approval</h2>
-              <p class="font-body text-body-sm text-on-surface-variant">Review AI analysis above. Approve to lock costs and proceed to report.</p>
-              <div class="flex flex-col sm:flex-row gap-3">
-                <button id="ai-approve-btn" type="button" class="px-4 py-2.5 rounded bg-clean text-on-clean hover:bg-clean-container text-on-clean-container font-label text-label-lg transition-colors shadow-sm cursor-pointer flex items-center justify-center gap-2">
-                  <span class="material-symbols-outlined text-[18px]" aria-hidden="true">check</span>
-                  Approve Costs
-                </button>
-                <button id="ai-reject-btn" type="button" class="px-4 py-2.5 rounded bg-error text-on-error hover:bg-error-container text-on-error-container font-label text-label-lg transition-colors shadow-sm cursor-pointer flex items-center justify-center gap-2">
-                  <span class="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
-                  Reject
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Production Report -->
-        <div id="prod-report-section" hidden class="mt-8">
-          <h2 class="font-headline text-headline-md text-on-surface mb-4">Production P&L Report</h2>
-          <div id="prod-report-content"></div>
         </div>
       </section>
+
     </main>
 
     <!-- Ask LedgerLens Chat -->
@@ -641,6 +602,11 @@ globalThis.tailwind.config = {
 
   </div>
 
+  <!-- API Configuration -->
+  <script>
+    // Set VITE_API_BASE_URL in Vercel env vars, or edit directly below
+    window.API_BASE_URL = '';
+  </script>
   <script type="module" src="./app.js"></script>
   <script type="module" src="./chat.js"></script>
 </body>
