@@ -1,4 +1,4 @@
-// LedgerLens Frontend — Upload → Audit → Approve → Report
+// LedgerLens Frontend — Invoice Audit + Production Audit
 const API_BASE = (typeof window !== 'undefined' && window.API_BASE_URL) || '';
 
 const state = {
@@ -7,8 +7,8 @@ const state = {
   vendorInvoices: [],
   vendorBatchId: 'LL-2026-084',
   vendorResults: null,
-  prodInvoices: [],
-  prodBatchId: 'PB-AI-DEMO',
+  productionDocuments: [],
+  productionBatchId: 'PB-AI-DEMO',
   productionProduct: 'Eco Notebooks',
   productionUnitsProduced: 1000,
   productionUnitsDefective: 50,
@@ -85,20 +85,22 @@ async function checkBackend() {
 // ============================================================================
 function navigateTo(viewName) {
   state.currentView = viewName;
+
   document.querySelectorAll('main > section[data-view]').forEach((sec) => {
     sec.hidden = sec.getAttribute('data-view') !== viewName;
   });
+
   document.querySelectorAll('#main-nav .nav-btn').forEach((btn) => {
     const isActive = btn.getAttribute('data-nav') === viewName;
     btn.className = isActive
       ? 'nav-btn px-3 py-1.5 rounded-full bg-primary text-on-primary transition-all duration-200 cursor-pointer'
       : 'nav-btn px-3 py-1.5 rounded-full bg-surface-container-low text-on-surface-variant hover:bg-surface-container transition-all duration-200 cursor-pointer';
   });
+
   if (viewName === 'vendor-audit') renderVendorAuditView();
   if (viewName === 'production-audit') renderProductionAuditView();
   if (viewName === 'production-approval') renderProductionApprovalView();
   if (viewName === 'production-report') renderProductionReportView();
-  if (viewName === 'vendor-report') renderVendorReportView();
 }
 
 // ============================================================================
@@ -108,22 +110,24 @@ function renderVendorAuditView() {
   if (state.vendorInvoices.length === 0) {
     loadVendorDemoBatch();
   }
-  
+
   document.getElementById('vendor-run-audit-btn')?.addEventListener('click', runVendorAudit);
-  
+
   const fileInput = document.getElementById('vendor-csv-file');
   if (fileInput) {
     fileInput.addEventListener('change', async () => {
       if (fileInput.files && fileInput.files.length > 0) await handleVendorCsvFile(fileInput.files[0]);
     });
   }
-  
+
   const dz = document.getElementById('vendor-dropzone');
-  ['dragenter', 'dragover'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add('border-primary', 'bg-primary/10'); }));
-  ['dragleave', 'drop'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove('border-primary', 'bg-primary/10'); }));
-  dz.addEventListener('drop', async (e) => {
-    const file = e.dataTransfer?.files?.[0];
-    if (file) await handleVendorCsvFile(file);
+  if (dz) {
+    ['dragenter', 'dragover'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add('border-primary', 'bg-primary/10'); }));
+    ['dragleave', 'drop'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove('border-primary', 'bg-primary/10'); }));
+    dz.addEventListener('drop', async (e) => {
+      const file = e.dataTransfer?.files?.[0];
+      if (file) await handleVendorCsvFile(file);
+    });
   });
 }
 
@@ -135,9 +139,8 @@ function loadVendorDemoBatch() {
     { invoice_id: 'INV-2039', vendor: 'BluePeak Telecom', claimed_total: 4200, expected_total: 4200, status: 'READY_FOR_APPROVAL', category: 'clean', reason: 'All checks passed' },
     { invoice_id: 'INV-2040', vendor: 'Vayu Courier Express', claimed_total: 3150, expected_total: 3150, status: 'READY_FOR_APPROVAL', category: 'clean', reason: 'All checks passed' },
   ];
-  const total = state.vendorInvoices.reduce((s, r) => s + r.claimed_total, 0);
   document.getElementById('vendor-staged-filename').textContent = 'demo_invoices_dec2026.csv';
-  document.getElementById('vendor-staged-summary').textContent = `${state.vendorInvoices.length} invoices · Total ${formatINR(total)}`;
+  document.getElementById('vendor-staged-summary').textContent = `${state.vendorInvoices.length} invoices · Total ${formatINR(state.vendorInvoices.reduce((s, r) => s + r.claimed_total, 0))}`;
   document.getElementById('vendor-staged-preview').hidden = false;
 }
 
@@ -172,6 +175,7 @@ async function runVendorAudit() {
   const original = btn.innerHTML;
   btn.innerHTML = '<span class="material-symbols-outlined text-[18px] animate-spin" aria-hidden="true">refresh</span> Auditing...';
   btn.disabled = true;
+
   try {
     const resp = await fetch(`${API_BASE}/api/audit`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -199,13 +203,13 @@ function renderVendorAuditResults() {
   const results = state.vendorResults || state.vendorInvoices;
   const resultsSection = document.getElementById('vendor-results-section');
   const resultsContent = document.getElementById('vendor-results-content');
-  
+
   const clean = results.filter(r => r.status === 'READY_FOR_APPROVAL');
   const flagged = results.filter(r => r.status === 'FLAGGED');
   const cleanTotal = clean.reduce((s, r) => s + r.claimed_total, 0);
   const flaggedTotal = flagged.reduce((s, r) => s + r.claimed_total, 0);
   const saved = flagged.reduce((s, r) => s + (r.category === 'duplicate' ? r.claimed_total : Math.max(0, r.claimed_total - (r.expected_total || 0))), 0);
-  
+
   resultsContent.innerHTML = `
     <div class="bg-surface-card rounded-lg border border-outline-variant p-6 shadow-sm">
       <div class="grid grid-cols-1 sm:grid-cols-4 gap-4 mb-6">
@@ -263,8 +267,9 @@ function renderVendorAuditResults() {
       </div>
     </div>
   `;
+
   resultsSection.hidden = false;
-  
+
   document.getElementById('vendor-approve-btn')?.addEventListener('click', async () => {
     const cleanInvoices = clean.map(c => ({ invoice_id: c.invoice_id, vendor: c.vendor, amount: c.claimed_total }));
     if (cleanInvoices.length === 0) { showToast('No clean invoices to release', 'warning', 'text-warning'); return; }
@@ -277,6 +282,8 @@ function renderVendorAuditResults() {
         const data = await resp.json();
         showToast(data.messages?.[0] || 'Clean payouts released');
         navigateTo('landing');
+      } else {
+        showToast('Approval failed', 'error', 'text-error');
       }
     } catch {
       showToast('Approval failed', 'error', 'text-error');
@@ -285,7 +292,7 @@ function renderVendorAuditResults() {
 }
 
 // ============================================================================
-// PRODUCTION AUDIT - Upload → Audit → Approve → Report
+// PRODUCTION AI AUDIT
 // ============================================================================
 function renderProductionAuditView() {
   const dz = document.getElementById('prod-csv-dropzone');
@@ -297,6 +304,7 @@ function renderProductionAuditView() {
   fileInput?.addEventListener('change', async () => {
     if (fileInput.files && fileInput.files.length > 0) await handleProductionCsvFile(fileInput.files[0]);
   });
+
   ['dragenter', 'dragover'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add('border-ai', 'bg-ai/10'); }));
   ['dragleave', 'drop'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove('border-ai', 'bg-ai/10'); }));
   dz.addEventListener('drop', async (e) => {
@@ -308,10 +316,12 @@ function renderProductionAuditView() {
     loadDemoProductionBatch();
     showToast('Demo production batch loaded');
   });
+
   document.getElementById('ai-run-btn')?.addEventListener('click', runAIAnalysis);
+
   document.getElementById('ai-approve-btn')?.addEventListener('click', () => submitProductionApproval(true));
   document.getElementById('ai-reject-btn')?.addEventListener('click', () => submitProductionApproval(false));
-  
+
   loadDemoProductionBatch();
 }
 
@@ -326,18 +336,18 @@ function loadDemoProductionBatch() {
     { text: 'Sales to Corporate Client A - 900 units at ₹60/unit', amount: 54000, customer: 'Corporate Client A', units_sold: 900, price: 60, channel: 'B2B' },
     { text: 'Sales to Retail Customer B - 50 units at ₹65/unit', amount: 3250, customer: 'Retail Customer B', units_sold: 50, price: 65, channel: 'B2C' },
   ];
-  
+
   state.productionBatchId = 'PB-AI-DEMO';
   state.productionProduct = 'Eco Notebooks';
   state.productionUnitsProduced = 1000;
   state.productionUnitsDefective = 50;
   state.productionBatchDate = '2026-12-10';
   state.aiAnalysisDone = false;
-  
+
   document.getElementById('prod-staged-filename').textContent = 'production_bills_dec2026.csv';
   document.getElementById('prod-staged-summary').textContent = `${state.productionDocuments.length} documents · AI categorization pending`;
   document.getElementById('prod-staged-preview').hidden = false;
-  
+
   document.getElementById('ai-results-section').hidden = true;
   document.getElementById('ai-pnl-section').hidden = true;
   document.getElementById('ai-anomaly-section').hidden = true;
@@ -345,7 +355,7 @@ function loadDemoProductionBatch() {
   document.getElementById('ai-approval-section').hidden = true;
   document.getElementById('prod-report-section').hidden = true;
   document.getElementById('ai-run-btn').disabled = false;
-  
+
   setTimeout(() => runAIAnalysis(), 500);
 }
 
@@ -360,7 +370,7 @@ async function handleProductionCsvFile(file) {
     headers.forEach((h, i) => obj[h] = cols[i] ?? '');
     return obj;
   });
-  
+
   state.productionDocuments = rows.map(r => ({
     text: r.text || r.description || r.notes || '',
     amount: parseFloat(r.amount || r.cost || 0) || 0,
@@ -378,7 +388,7 @@ async function handleProductionCsvFile(file) {
     regular_hours: parseFloat(r.regular_hours || 0) || 0,
     overtime_hours: parseFloat(r.overtime_hours || 0) || 0,
   }));
-  
+
   const total = state.productionDocuments.reduce((s, d) => s + d.amount, 0);
   document.getElementById('prod-staged-filename').textContent = file.name;
   document.getElementById('prod-staged-summary').textContent = `${state.productionDocuments.length} documents · Total ₹${total.toLocaleString('en-IN')} · AI categorization pending`;
@@ -391,10 +401,11 @@ async function runAIAnalysis() {
   const original = btn.innerHTML;
   btn.innerHTML = '<span class="material-symbols-outlined text-[18px] animate-spin" aria-hidden="true">refresh</span> AI Analyzing...';
   btn.disabled = true;
-  
+
   try {
     const resp = await fetch(`${API_BASE}/api/ai/analyze-production`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         documents: state.productionDocuments,
         batch_id: state.productionBatchId,
@@ -405,14 +416,14 @@ async function runAIAnalysis() {
     });
     if (!resp.ok) throw new Error('AI analysis failed');
     const data = await resp.json();
-    
+
     state.aiCategorized = data.categorized_documents;
     state.aiBatchDetails = data.batch_details;
     state.aiPnL = data.pnl;
     state.aiAnomalies = data.anomalies;
     state.aiReinvestment = data.reinvestment_options;
     state.aiAnalysisDone = true;
-    
+
     renderAIResults();
   } catch {
     showToast('AI analysis failed', 'error', 'text-error');
@@ -423,14 +434,14 @@ async function runAIAnalysis() {
 }
 
 function renderAIResults() {
-  const tools = [
+  const agents = [
     { name: 'Document Categorizer', role: 'Classifies each bill', icon: 'category', color: 'text-primary' },
     { name: 'Batch Extractor', role: 'Extracts batch details', icon: 'description', color: 'text-warning' },
     { name: 'P&L Calculator', role: 'Computes profit/loss (Python)', icon: 'calculate', color: 'text-clean' },
     { name: 'Anomaly Detector', role: 'Flags damage control', icon: 'warning', color: 'text-error' },
     { name: 'Reinvestment Proposer', role: 'Ranks investment options', icon: 'trending_up', color: 'text-ai' },
   ];
-  
+
   const agentsHtml = agents.map((a, i) => `
     <article class="p-3 rounded-md border border-outline-variant bg-surface-container-low/40 flex items-center gap-3">
       <span class="w-8 h-8 rounded-full bg-${a.color.replace('text-', '')}-container text-${a.color.replace('text-', '')} flex items-center justify-center shrink-0">
@@ -443,7 +454,7 @@ function renderAIResults() {
       ${i < agents.length - 1 ? '<span class="material-symbols-outlined text-[14px] text-on-surface-variant">chevron_right</span>' : ''}
     </article>
   `).join('');
-  
+
   const resultsSection = document.getElementById('ai-results-section');
   let agentsBanner = document.getElementById('ai-agents-banner');
   if (!agentsBanner) {
@@ -462,10 +473,10 @@ function renderAIResults() {
       </p>
     </div>
   `;
-  
+
   const catGrid = document.getElementById('ai-categorization-grid');
   const catCounts = state.aiCategorized.reduce((acc, c) => { acc[c.category] = (acc[c.category] || 0) + 1; return acc; }, {});
-  
+
   catGrid.innerHTML = Object.entries(catCounts).map(([cat, count]) => {
     const icon = cat === 'material' ? 'attach_money' : cat === 'labour' ? 'people' : cat === 'utility' ? 'lightning_bolt' : cat === 'overhead' ? 'receipt' : 'point_of_sale';
     const color = cat === 'material' ? 'text-clean' : cat === 'labour' ? 'text-primary' : cat === 'utility' ? 'text-warning' : cat === 'overhead' ? 'text-policy' : 'text-ai';
@@ -480,7 +491,7 @@ function renderAIResults() {
       </article>
     `;
   }).join('');
-  
+
   const bd = state.aiBatchDetails;
   document.getElementById('ai-batch-details').innerHTML = `
     <article class="p-3 rounded-md border border-outline-variant bg-surface-container-low/40">
@@ -504,14 +515,14 @@ function renderAIResults() {
       <p class="font-body text-body-sm text-on-surface">Batch Extractor</p>
     </article>
   `;
-  
+
   const pnl = state.aiPnL;
   document.getElementById('pnl-revenue').textContent = formatINR(pnl.revenue);
   document.getElementById('pnl-cost').textContent = formatINR(pnl.total_cost);
   document.getElementById('pnl-net').textContent = formatSignedINR(pnl.net_profit);
   document.getElementById('pnl-margin').textContent = `${pnl.margin_percent}%`;
   document.getElementById('pnl-net').className = `font-title text-title-sm ${pnl.is_loss ? 'text-error' : 'text-clean'} tabular-nums`;
-  
+
   const anomalyList = document.getElementById('ai-anomaly-list');
   if (state.aiAnomalies.length === 0) {
     anomalyList.innerHTML = '<li class="p-3 rounded-md bg-clean-container/40 border border-outline-variant font-body text-body-sm text-on-surface-variant">No anomalies detected.</li>';
@@ -529,7 +540,7 @@ function renderAIResults() {
       </li>
     `).join('');
   }
-  
+
   const reinvestList = document.getElementById('ai-reinvest-list');
   if (state.aiReinvestment.length === 0) {
     reinvestList.innerHTML = '<p class="font-body text-body-sm text-on-surface-variant">No reinvestment options proposed.</p>';
@@ -546,7 +557,7 @@ function renderAIResults() {
       </article>
     `).join('');
   }
-  
+
   document.getElementById('ai-results-section').hidden = false;
   document.getElementById('ai-pnl-section').hidden = false;
   document.getElementById('ai-anomaly-section').hidden = false;
@@ -559,7 +570,7 @@ async function submitProductionApproval(approve) {
   const original = btn.innerHTML;
   btn.innerHTML = '<span class="material-symbols-outlined text-[18px] animate-spin" aria-hidden="true">refresh</span> Processing...';
   btn.disabled = true;
-  
+
   try {
     const resp = await fetch(`${API_BASE}/api/production/approve`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -568,7 +579,7 @@ async function submitProductionApproval(approve) {
     if (!resp.ok) throw new Error('Approval failed');
     const data = await resp.json();
     showToast(data.message);
-    
+
     if (approve) {
       state.productionApproved = true;
       renderProductionReport();
@@ -604,7 +615,7 @@ function renderProductionReport() {
           <p class="font-title text-title-sm ${pnl.is_loss ? 'text-error' : 'text-clean'} tabular-nums">${formatSignedINR(pnl.net_profit)}</p>
         </article>
         <article class="p-4 rounded-md border border-outline-variant bg-surface-container-low">
-          <span class="font-label text-label-sm text-on-surface-variant">Margin</span>
+          <span class="font-label text-label-sm text-on-surface-variant">Margin %</span>
           <p class="font-title text-title-sm text-on-surface tabular-nums">${pnl.margin_percent}%</p>
         </article>
       </div>
@@ -636,14 +647,14 @@ function renderProductionReport() {
 
 document.addEventListener('DOMContentLoaded', () => {
   checkBackend();
-  
+
   document.querySelectorAll('[data-nav]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const target = btn.getAttribute('data-nav');
       navigateTo(target);
     });
   });
-  
+
   const launcher = document.getElementById('chat-launcher');
   const panel = document.getElementById('chat-panel');
   if (launcher && panel) {
@@ -652,6 +663,6 @@ document.addEventListener('DOMContentLoaded', () => {
       launcher.setAttribute('aria-expanded', panel.hidden ? 'false' : 'true');
     });
   }
-  
+
   navigateTo('landing');
 });
