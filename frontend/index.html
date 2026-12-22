@@ -9,11 +9,11 @@
   <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
   <link rel="stylesheet" href="./styles.css">
 </head>
-<body class="bg-surface text-on-surface font-body antialiased">
+<body class="bg-gray-50 text-gray-900 font-body antialiased">
   <div class="min-h-screen flex flex-col">
 
     <!-- Header -->
-    <header class="sticky top-0 z-30 bg-surface-card/95 backdrop-blur-sm border-b border-outline-variant">
+    <header class="sticky top-0 z-30 bg-white/95 backdrop-blur-sm border-b border-gray-200">
       <div class="max-w-[1440px] mx-auto px-5 lg:px-page-margin h-16 flex items-center justify-between gap-4">
         <button type="button" data-nav="landing" class="flex items-center gap-2.5 shrink-0 cursor-pointer text-left">
           <span class="inline-flex items-center justify-center w-9 h-9 rounded bg-primary text-on-primary shadow-sm">
@@ -51,7 +51,7 @@
     <div id="backend-status-banner" class="hidden bg-error-container/50 border border-error/30 rounded-lg p-4 mb-6 flex items-start gap-3">
       <span class="material-symbols-outlined text-[20px] text-error mt-0.5" aria-hidden="true">error</span>
       <div>
-        <h3 class="font-title text-title-sm text-error mb-1">Backend Connection Failed</h3>
+        <h3 class="font-title text-title-sm text-error">Backend Connection Failed</h3>
         <p class="font-body text-body-sm text-on-surface-variant">LedgerLens cannot reach the backend API. Please check:</p>
         <ul class="font-body text-body-sm text-on-surface-variant ml-4 mt-1 list-disc space-y-1">
           <li>Is the backend server running?</li>
@@ -91,6 +91,74 @@
               Production Audit
             </button>
           </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 max-w-5xl mx-auto">
+          <!-- Vendor Invoice Audit Card -->
+          <article class="bg-surface-card rounded-lg border border-outline-variant p-8 hover:border-primary transition-colors cursor-pointer group" data-nav="vendor-audit">
+            <div class="flex items-center gap-3 mb-4">
+              <span class="w-10 h-10 rounded bg-crimson-container text-on-crimson-container flex items-center justify-center">
+                <span class="material-symbols-outlined text-[20px]" aria-hidden="true">receipt</span>
+              </span>
+              <span class="font-label text-label-xs text-crimson uppercase tracking-wider">Vendor Invoice</span>
+            </div>
+            <h3 class="font-headline text-headline-md text-on-surface mb-3">Vendor Invoice Audit</h3>
+            <p class="font-body text-body-sm text-on-surface-variant mb-6">
+              Upload vendor invoices, verify GST/math, check duplicates against bank ledger,
+              and enforce ₹10,000 policy limits. Human approval required for every payout.
+            </p>
+            <div class="space-y-3">
+              <div class="flex items-center gap-2 text-xs text-on-surface-variant">
+                <span class="material-symbols-outlined text-[14px] text-clean" aria-hidden="true">check_circle</span>
+                Math & GST verification
+              </div>
+              <div class="flex items-center gap-2 text-xs text-on-surface-variant">
+                <span class="material-symbols-outlined text-[14px] text-error" aria-hidden="true">content_copy</span>
+                Duplicate detection
+              </div>
+              <div class="flex items-center gap-2 text-xs text-on-surface-variant">
+                <span class="material-symbols-outlined text-[14px] text-warning" aria-hidden="true">policy</span>
+                Policy limit enforcement
+              </div>
+              <div class="flex items-center gap-2 text-xs text-on-surface-variant">
+                <span class="material-symbols-outlined text-[14px] text-repeat" aria-hidden="true">history</span>
+                Vendor repeat-offender history
+              </div>
+            </div>
+          </article>
+
+          <!-- Production Audit Card -->
+          <article class="bg-surface-card rounded-lg border border-outline-variant p-8 hover:border-ai transition-colors cursor-pointer group" data-nav="production-audit">
+            <div class="flex items-center gap-3 mb-4">
+              <span class="w-10 h-10 rounded bg-ai-container text-on-ai-container flex items-center justify-center">
+                <span class="material-symbols-outlined text-[20px]" aria-hidden="true">factory</span>
+              </span>
+              <span class="font-label text-label-xs text-ai uppercase tracking-wider">Production Audit</span>
+            </div>
+            <h3 class="font-headline text-headline-md text-on-surface mb-3">Production Audit & P&L</h3>
+            <p class="font-body text-body-sm text-on-surface-variant mb-6">
+              AI agent categorizes bills, extracts batch details, computes cost/P&L,
+              detects anomalies, and proposes reinvestment. Human approval required.
+            </p>
+            <div class="space-y-3">
+              <div class="flex items-center gap-2 text-xs text-on-surface-variant">
+                <span class="material-symbols-outlined text-[14px] text-ai" aria-hidden="true">smart_toy</span>
+                AI auto-categorization
+              </div>
+              <div class="flex items-center gap-2 text-xs text-on-surface-variant">
+                <span class="material-symbols-outlined text-[14px] text-clean" aria-hidden="true">description</span>
+                Batch detail extraction
+              </div>
+              <div class="flex items-center gap-2 text-xs text-on-surface-variant">
+                <span class="material-symbols-outlined text-[14px] text-error" aria-hidden="true">warning</span>
+                Anomaly detection & damage control
+              </div>
+              <div class="flex items-center gap-2 text-xs text-on-surface-variant">
+                <span class="material-symbols-outlined text-[14px] text-clean" aria-hidden="true">trending_up</span>
+                Profit & Loss computation
+              </div>
+            </div>
+          </article>
         </div>
       </section>
 
@@ -346,6 +414,7 @@
                 </div>
               </div>
 
+              <!-- Production Report -->
               <div id="prod-report-section" hidden class="mt-8">
                 <h2 class="font-headline text-headline-md text-on-surface mb-4">Production P&L Report</h2>
                 <div id="prod-report-content"></div>
