@@ -755,7 +755,9 @@ routes = [
     Route("/api/ai/categorize", api_ai_categorize, methods=["POST"]),
     Route("/api/ai/extract-batch", api_ai_extract_batch, methods=["POST"]),
     Route("/api/ai/analyze-production", api_ai_analyze_production, methods=["POST"]),
-    Mount("/", app=StaticFiles(directory=str(FRONTEND_DIR), html=True), name="frontend"),
+    # NOTE: Frontend is served separately on Vercel. Do not mount static files here.
+    # If you need to serve frontend from backend, mount at /static instead:
+    # Mount("/static", app=StaticFiles(directory=str(FRONTEND_DIR), html=True), name="frontend"),
 ]
 
 app = Starlette(routes=routes)
