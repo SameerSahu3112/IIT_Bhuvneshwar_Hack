@@ -1,17 +1,15 @@
 // LedgerLens Animated Frontend — Landing + Vendor Invoice Audit + Production AI Audit
 
-// API Configuration — set via window.API_BASE_URL or defaults to relative path
+// API Configuration — set via window.API_BASE_URL (set in frontend/index.html or Vercel env)
 const API_BASE = (typeof window !== 'undefined' && window.API_BASE_URL) || '';
 
 const state = {
   currentView: 'landing',
   backendAvailable: false,
   backendError: null,
-  // Vendor invoice state
   vendorInvoices: [],
   vendorBatchId: 'LL-2026-084',
   vendorResults: null,
-  // Production AI state
   productionDocuments: [],
   productionBatchId: 'PB-AI-DEMO',
   productionProduct: 'Eco Notebooks',
@@ -45,6 +43,7 @@ function showToast(msg, icon = 'check_circle', iconClass = 'text-clean') {
   const container = document.getElementById('toast-container');
   const msgEl = document.getElementById('toast-message');
   const iconEl = document.getElementById('toast-icon');
+  if (!msgEl || !iconEl || !container) return;
   msgEl.textContent = msg;
   iconEl.textContent = icon;
   iconEl.className = `material-symbols-outlined text-[20px] ${iconClass}`;
@@ -114,7 +113,7 @@ function navigateTo(viewName) {
 }
 
 // ============================================================================
-// VENDOR INVOICE AUDIT (existing flow)
+// VENDOR INVOICE AUDIT
 // ============================================================================
 
 function renderVendorAuditView() {
@@ -125,7 +124,6 @@ function renderVendorAuditView() {
   const resultsSection = document.getElementById('vendor-results-section');
   const resultsContent = document.getElementById('vendor-results-content');
 
-  // Load demo batch on first view
   if (state.vendorInvoices.length === 0) {
     loadVendorDemoBatch();
   }
@@ -143,7 +141,6 @@ function renderVendorAuditView() {
     await runVendorAudit();
   });
 
-  // File upload
   const fileInput = document.getElementById('vendor-csv-file');
   if (fileInput) {
     fileInput.addEventListener('change', async () => {
@@ -153,7 +150,6 @@ function renderVendorAuditView() {
     });
   }
 
-  // Drag and drop
   const dz = document.getElementById('vendor-dropzone');
   ['dragenter', 'dragover'].forEach((ev) => {
     dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add('border-primary', 'bg-primary/10'); });
@@ -285,7 +281,6 @@ function renderVendorAuditResults() {
           <p class="font-title text-title-sm text-on-surface tabular-nums">${state.vendorBatchId}</p>
         </article>
       </div>
-
       <div class="overflow-x-auto">
         <table class="w-full text-left border-collapse">
           <thead class="bg-surface-container-low border-b border-outline-variant">
@@ -315,7 +310,6 @@ function renderVendorAuditResults() {
           </tbody>
         </table>
       </div>
-
       <div class="mt-6 flex justify-end">
         <button id="vendor-approve-btn" type="button" class="px-6 py-3 rounded bg-crimson text-on-crimson hover:bg-crimson-hover font-label text-label-lg transition-colors shadow-sm cursor-pointer">
           <span class="material-symbols-outlined text-[18px]" aria-hidden="true">verified_user</span>
@@ -360,11 +354,10 @@ function renderVendorAuditResults() {
 }
 
 // ============================================================================
-// PRODUCTION AI AUDIT (AI-powered flow)
+// PRODUCTION AI AUDIT
 // ============================================================================
 
 function renderProductionAuditView() {
-  // Dropzone
   const dz = document.getElementById('prod-csv-dropzone');
   const fileInput = document.getElementById('prod-csv-file-input');
   const stagedPreview = document.getElementById('prod-staged-preview');
@@ -388,20 +381,16 @@ function renderProductionAuditView() {
     if (file) await handleProductionCsvFile(file);
   });
 
-  // Demo buttons
   document.getElementById('load-demo-prod-btn')?.addEventListener('click', () => {
     loadDemoProductionBatch();
     showToast('Demo production batch loaded');
   });
 
-  // AI Analysis button
   document.getElementById('ai-run-btn')?.addEventListener('click', runAIAnalysis);
 
-  // Approval buttons
   document.getElementById('ai-approve-btn')?.addEventListener('click', () => submitProductionApproval(true));
   document.getElementById('ai-reject-btn')?.addEventListener('click', () => submitProductionApproval(false));
 
-  // Initial state: load demo + auto-run AI
   loadDemoProductionBatch();
 }
 
@@ -428,7 +417,6 @@ function loadDemoProductionBatch() {
   document.getElementById('prod-staged-summary').textContent = `${state.productionDocuments.length} documents · AI categorization pending`;
   document.getElementById('prod-staged-preview').hidden = false;
 
-  // Hide results sections
   document.getElementById('ai-results-section').hidden = true;
   document.getElementById('ai-pnl-section').hidden = true;
   document.getElementById('ai-anomaly-section').hidden = true;
@@ -437,7 +425,6 @@ function loadDemoProductionBatch() {
   document.getElementById('prod-report-section').hidden = true;
   document.getElementById('ai-run-btn').disabled = false;
 
-  // Auto-run AI analysis on demo load
   setTimeout(() => runAIAnalysis(), 500);
 }
 
@@ -519,7 +506,6 @@ async function runAIAnalysis() {
 }
 
 function renderAIResults() {
-  // Agent pipeline banner
   const agents = [
     { name: 'Document Categorizer', role: 'Classifies each bill', icon: 'category', color: 'text-primary' },
     { name: 'Batch Extractor', role: 'Extracts batch details', icon: 'description', color: 'text-warning' },
@@ -560,7 +546,6 @@ function renderAIResults() {
     </div>
   `;
 
-  // Categorization grid
   const catGrid = document.getElementById('ai-categorization-grid');
   const catCounts = state.aiCategorized.reduce((acc, c) => {
     acc[c.category] = (acc[c.category] || 0) + 1;
@@ -582,7 +567,6 @@ function renderAIResults() {
     `;
   }).join('');
 
-  // Batch details
   const bd = state.aiBatchDetails;
   document.getElementById('ai-batch-details').innerHTML = `
     <article class="p-3 rounded-md border border-outline-variant bg-surface-container-low/40">
@@ -607,7 +591,6 @@ function renderAIResults() {
     </article>
   `;
 
-  // P&L
   const pnl = state.aiPnL;
   document.getElementById('pnl-revenue').textContent = formatINR(pnl.revenue);
   document.getElementById('pnl-cost').textContent = formatINR(pnl.total_cost);
@@ -615,7 +598,6 @@ function renderAIResults() {
   document.getElementById('pnl-margin').textContent = `${pnl.margin_percent}%`;
   document.getElementById('pnl-net').className = `font-title text-title-sm ${pnl.is_loss ? 'text-error' : 'text-clean'} tabular-nums`;
 
-  // Add agent label to P&L section header
   const pnlSection = document.getElementById('ai-pnl-section');
   if (pnlSection && !pnlSection.querySelector('.agent-label')) {
     const agentLabel = document.createElement('p');
@@ -624,7 +606,6 @@ function renderAIResults() {
     pnlSection.insertBefore(agentLabel, pnlSection.querySelector('.grid') || pnlSection.firstChild);
   }
 
-  // Anomalies
   const anomalyList = document.getElementById('ai-anomaly-list');
   if (state.aiAnomalies.length === 0) {
     anomalyList.innerHTML = '<li class="p-3 rounded-md bg-clean-container/40 border border-outline-variant font-body text-body-sm text-on-surface-variant">No anomalies detected.</li>';
@@ -643,7 +624,6 @@ function renderAIResults() {
     `).join('');
   }
 
-  // Reinvestment
   const reinvestList = document.getElementById('ai-reinvest-list');
   if (state.aiReinvestment.length === 0) {
     reinvestList.innerHTML = '<p class="font-body text-body-sm text-on-surface-variant">No reinvestment options proposed.</p>';
@@ -661,7 +641,6 @@ function renderAIResults() {
     `).join('');
   }
 
-  // Show sections
   document.getElementById('ai-results-section').hidden = false;
   document.getElementById('ai-pnl-section').hidden = false;
   document.getElementById('ai-anomaly-section').hidden = false;
@@ -776,9 +755,6 @@ function renderProductionReport() {
   `;
 }
 
-// ============================================================================
-// VENDOR REPORT
-// ============================================================================
 function renderVendorReportView() {
   const content = document.getElementById('vendor-report-content');
   if (content) {
@@ -791,46 +767,9 @@ function renderVendorReportView() {
   }
 }
 
-// ============================================================================
-// INIT
-// ============================================================================
-
-async function checkBackend() {
-  const badge = document.getElementById('backend-status');
-  const badgeText = document.getElementById('backend-status-text');
-  const banner = document.getElementById('backend-status-banner');
-  
-  try {
-    const resp = await fetch(`${API_BASE}/api/health`, {
-      method: 'GET',
-      headers: { 'Content-Type': 'application/json' },
-    });
-    if (resp.ok) {
-      const data = await resp.json();
-      state.backendAvailable = true;
-      badge.className = 'w-3 h-3 rounded-full bg-green-500';
-      badgeText.textContent = 'Backend Connected';
-      badgeText.className = 'text-green-600';
-      banner.hidden = true;
-      return true;
-    } else {
-      throw new Error('Backend returned ' + resp.status);
-    }
-  } catch (err) {
-    state.backendAvailable = false;
-    state.backendError = err.message;
-    badge.className = 'w-3 h-3 rounded-full bg-red-500';
-    badgeText.textContent = 'Backend Disconnected';
-    badgeText.className = 'text-red-600';
-    banner.hidden = false;
-    return false;
-  }
-}
-
 document.addEventListener('DOMContentLoaded', () => {
   checkBackend();
 
-  // Navigation
   document.querySelectorAll('[data-nav]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const target = btn.getAttribute('data-nav');
@@ -838,7 +777,6 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
-  // Chat launcher
   const launcher = document.getElementById('chat-launcher');
   const panel = document.getElementById('chat-panel');
   if (launcher && panel) {
@@ -848,11 +786,5 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Start on landing
   navigateTo('landing');
 });
-
-// ============================================================================
-// Chat (simple stub - delegates to existing chat.js if loaded)
-// ============================================================================
-// chat.js handles its own wiring via DOMContentLoaded
