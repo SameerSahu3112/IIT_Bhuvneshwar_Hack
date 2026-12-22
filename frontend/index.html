@@ -74,16 +74,11 @@ globalThis.tailwind.config = {
         'page-margin': '32px',
       },
       fontFamily: {
-        'display': ['"Inter"', 'sans-serif'],
-        'headline': ['"Inter"', 'sans-serif'],
-        'title': ['"Inter"', 'sans-serif'],
         'body': ['"Inter"', 'sans-serif'],
-        'label': ['"Inter"', 'sans-serif'],
         'mono': ['"Source Code Pro"', 'monospace'],
       },
       fontSize: {
         'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
-        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
         'headline-lg': ['24px', { lineHeight: '32px', letterSpacing: '-0.3px', fontWeight: '600' }],
         'headline-md': ['20px', { lineHeight: '28px', letterSpacing: '-0.2px', fontWeight: '600' }],
         'headline-sm': ['18px', { lineHeight: '24px', letterSpacing: '-0.1px', fontWeight: '600' }],
@@ -125,7 +120,7 @@ globalThis.tailwind.config = {
 <body class="bg-surface text-on-surface font-body antialiased">
   <div class="min-h-screen flex flex-col">
 
-    <!-- Persistent Top Bar -->
+    <!-- Header -->
     <header class="sticky top-0 z-30 bg-surface-card/95 backdrop-blur-sm border-b border-outline-variant">
       <div class="max-w-[1440px] mx-auto px-5 lg:px-page-margin h-16 flex items-center justify-between gap-4">
         <!-- Brand Mark -->
@@ -168,7 +163,7 @@ globalThis.tailwind.config = {
     <div id="backend-status-banner" class="hidden bg-error-container/50 border border-error/30 rounded-lg p-4 mb-6 flex items-start gap-3">
       <span class="material-symbols-outlined text-[20px] text-error mt-0.5" aria-hidden="true">error</span>
       <div>
-        <h3 class="font-title text-title-sm text-error mb-1">Backend Connection Failed</h3>
+        <h3 class="font-title text-title-sm text-error">Backend Connection Failed</h3>
         <p class="font-body text-body-sm text-on-surface-variant">LedgerLens cannot reach the backend API. Please check:</p>
         <ul class="font-body text-body-sm text-on-surface-variant ml-4 mt-1 list-disc space-y-1">
           <li>Is the backend server running?</li>
@@ -208,75 +203,6 @@ globalThis.tailwind.config = {
               Production Audit
             </button>
           </div>
-        </div>
-
-        <!-- Two Workflow Cards -->
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 max-w-5xl mx-auto">
-          <!-- Vendor Invoice Audit Card -->
-          <article class="bg-surface-card rounded-lg border border-outline-variant p-8 hover:border-primary transition-colors cursor-pointer group" data-nav="vendor-audit">
-            <div class="flex items-center gap-3 mb-4">
-              <span class="w-10 h-10 rounded bg-crimson-container text-on-crimson-container flex items-center justify-center">
-                <span class="material-symbols-outlined text-[20px]" aria-hidden="true">receipt</span>
-              </span>
-              <span class="font-label text-label-xs text-crimson uppercase tracking-wider">Vendor Invoice</span>
-            </div>
-            <h3 class="font-headline text-headline-md text-on-surface mb-3">Vendor Invoice Audit</h3>
-            <p class="font-body text-body-sm text-on-surface-variant mb-6">
-              Upload vendor invoices, verify GST/math, check duplicates against bank ledger,
-              and enforce ₹10,000 policy limits. Human approval required for every payout.
-            </p>
-            <div class="space-y-3">
-              <div class="flex items-center gap-2 text-xs text-on-surface-variant">
-                <span class="material-symbols-outlined text-[14px] text-clean" aria-hidden="true">check_circle</span>
-                Math & GST verification
-              </div>
-              <div class="flex items-center gap-2 text-xs text-on-surface-variant">
-                <span class="material-symbols-outlined text-[14px] text-error" aria-hidden="true">content_copy</span>
-                Duplicate detection
-              </div>
-              <div class="flex items-center gap-2 text-xs text-on-surface-variant">
-                <span class="material-symbols-outlined text-[14px] text-warning" aria-hidden="true">policy</span>
-                Policy limit enforcement
-              </div>
-              <div class="flex items-center gap-2 text-xs text-on-surface-variant">
-                <span class="material-symbols-outlined text-[14px] text-repeat" aria-hidden="true">history</span>
-                Vendor repeat-offender history
-              </div>
-            </div>
-          </article>
-
-          <!-- Production Audit Card -->
-          <article class="bg-surface-card rounded-lg border border-outline-variant p-8 hover:border-ai transition-colors cursor-pointer group" data-nav="production-audit">
-            <div class="flex items-center gap-3 mb-4">
-              <span class="w-10 h-10 rounded bg-ai-container text-on-ai-container flex items-center justify-center">
-                <span class="material-symbols-outlined text-[20px]" aria-hidden="true">factory</span>
-              </span>
-              <span class="font-label text-label-xs text-ai uppercase tracking-wider">Production Audit</span>
-            </div>
-            <h3 class="font-headline text-headline-md text-on-surface mb-3">Production Audit & P&L</h3>
-            <p class="font-body text-body-sm text-on-surface-variant mb-6">
-              AI agent categorizes bills, extracts batch details, computes cost/P&L,
-              detects anomalies, and proposes reinvestment. Human approval required.
-            </p>
-            <div class="space-y-3">
-              <div class="flex items-center gap-2 text-xs text-on-surface-variant">
-                <span class="material-symbols-outlined text-[14px] text-ai" aria-hidden="true">smart_toy</span>
-                AI auto-categorization
-              </div>
-              <div class="flex items-center gap-2 text-xs text-on-surface-variant">
-                <span class="material-symbols-outlined text-[14px] text-clean" aria-hidden="true">description</span>
-                Batch detail extraction
-              </div>
-              <div class="flex items-center gap-2 text-xs text-on-surface-variant">
-                <span class="material-symbols-outlined text-[14px] text-error" aria-hidden="true">warning</span>
-                Anomaly detection & damage control
-              </div>
-              <div class="flex items-center gap-2 text-xs text-on-surface-variant">
-                <span class="material-symbols-outlined text-[14px] text-clean" aria-hidden="true">trending_up</span>
-                Profit & Loss computation
-              </div>
-            </div>
-          </article>
         </div>
       </section>
 
@@ -319,7 +245,7 @@ globalThis.tailwind.config = {
                   <input id="vendor-product" type="text" value="Vendor Invoice Batch" class="px-3 py-2 rounded border border-outline-variant bg-surface text-on-surface focus:border-primary focus:outline-none">
                 </div>
                 <div class="flex flex-col gap-2">
-                  <label class="font-label text-label-sm text-on-surface-variant">Date</label>
+                  <label class="font-label text-label-sm text-on-surface-variant">Batch Date</label>
                   <input id="vendor-batch-date" type="date" value="2026-12-10" class="px-3 py-2 rounded border border-outline-variant bg-surface text-on-surface focus:border-primary focus:outline-none">
                 </div>
               </div>
@@ -429,7 +355,7 @@ globalThis.tailwind.config = {
                   <div class="flex items-center gap-2.5">
                     <span class="material-symbols-outlined text-[20px] text-ai" aria-hidden="true">smart_toy</span>
                     <div>
-                      <p id="prod-staged-filename" class="font-title text-title-md text-on-surface">bills_uploaded.csv</p>
+                      <p id="prod-staged-filename" class="font-title text-title-md text-on-surface">production_bills_dec2026.csv</p>
                       <p id="prod-staged-summary" class="font-body text-body-sm text-on-surface-variant tabular-nums">0 documents · AI categorization pending</p>
                     </div>
                   </div>
@@ -444,7 +370,7 @@ globalThis.tailwind.config = {
                   <span class="material-symbols-outlined text-[18px]" aria-hidden="true">dataset</span>
                   <span class="font-label text-label-lg">Load Demo Production</span>
                 </button>
-                <button id="run-ai-analysis-btn" type="button" class="inline-flex items-center justify-center gap-2 px-6 py-3 rounded bg-ai text-on-ai hover:bg-[#115E59] shadow-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-all" id="ai-run-btn">
+                <button id="ai-run-btn" type="button" class="inline-flex items-center justify-center gap-2 px-6 py-3 rounded bg-ai text-on-ai hover:bg-[#115E59] shadow-sm cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-all">
                   <span class="material-symbols-outlined text-[18px]" aria-hidden="true">auto_awesome</span>
                   <span class="font-label text-label-lg">Run AI Analysis</span>
                 </button>
@@ -531,12 +457,12 @@ globalThis.tailwind.config = {
                   </button>
                 </div>
               </div>
-            </div>
 
-            <!-- Production Report -->
-            <div id="prod-report-section" hidden class="mt-8">
-              <h2 class="font-headline text-headline-md text-on-surface mb-4">Production P&L Report</h2>
-              <div id="prod-report-content"></div>
+              <!-- Production Report -->
+              <div id="prod-report-section" hidden class="mt-8">
+                <h2 class="font-headline text-headline-md text-on-surface mb-4">Production P&L Report</h2>
+                <div id="prod-report-content"></div>
+              </div>
             </div>
           </div>
         </div>
@@ -604,7 +530,7 @@ globalThis.tailwind.config = {
 
   <!-- API Configuration -->
   <script>
-    // Set VITE_API_BASE_URL in Vercel env vars, or edit directly below
+    // Set VITE_API_BASE_URL in Vercel env vars, or edit directly below:
     window.API_BASE_URL = 'https://ledgerlens-4t5c.onrender.com';
   </script>
   <script type="module" src="./app.js"></script>
